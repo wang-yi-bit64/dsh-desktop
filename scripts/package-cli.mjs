@@ -412,6 +412,41 @@ function run(command, args, opts = {}) {
   if (out.status !== 0) {
     throw new Error(`${command} 退出码 ${out.status}\n${out.stderr || out.stdout || ''}`.trim())
   }
+  return out
+}
+
+/**
+ * 只读 zip 中央目录，返回条目名。仅用于失败诊断（不参与打包判据）。
+ *
+ * 独立实现而非复用 `package-portable.mjs` 的读取器：本文件不应为了一个
+ * 诊断字段把便携版打包器（Windows 独占、千行）拉进模块图。
+ *
+ * @param {string} file
+ * @returns {string[]}
+ */
+function zipEntryNames(file) {
+  const buf = readFileSync(file)
+  let eocd = -1
+  for (let pos = buf.length - 22; pos >= 0; pos -= 1) {
+    if (buf.readUInt32LE(pos) !== 0x06054b50) continue
+    if (pos + 22 + buf.readUInt16LE(pos + 20) === buf.length) {
+      eocd = pos
+      break
+    }
+  }
+  if (eocd === -1) return []
+  const total = buf.readUInt16LE(eocd + 10)
+  let pos = buf.readUInt32LE(eocd + 16)
+  const names = []
+  for (let i = 0; i < total; i += 1) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) break
+    const nameLength = buf.readUInt16LE(pos + 28)
+    const extraLength = buf.readUInt16LE(pos + 30)
+    const commentLength = buf.readUInt16LE(pos + 32)
+    names.push(buf.subarray(pos + 46, pos + 46 + nameLength).toString('utf8'))
+    pos += 46 + nameLength + extraLength + commentLength
+  }
+  return names
 }
 
 /**
@@ -526,8 +561,12 @@ export function packageCli({ binPath, triple, outDir, hostTriple: host }) {
       // 只报「缺哪个文件」在 Windows 上不足以定位：解包器可能把内容放进子目录。
       // 把实际解出的相对路径一并带上（截断），否则下一轮还是只能猜。
       const extracted = readdirSync(verifyDir, { recursive: true }).map(String).slice(0, 20)
+      const entries = archive.endsWith('.zip') ? zipEntryNames(archive).slice(0, 20) : []
       throw new Error(
         `归档回读校验失败：\n  - ${problems.join('\n  - ')}\n` +
+          `  归档条目（最多 20 项）：${
+            entries.length === 0 ? '（空 / 非 zip）' : `\n    - ${entries.join('\n    - ')}`
+          }\n` +
           `  解包目录 ${verifyDir} 内容（最多 20 项）：${
             extracted.length === 0 ? '（空）' : `\n    - ${extracted.join('\n    - ')}`
           }`
