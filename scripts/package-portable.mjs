@@ -1136,9 +1136,12 @@ export function selfTest() {
   //     无条件 spawn `powershell` 会让核验必然失败（见 zipExtractCommand 说明）。
   //     判据是纯函数，因此这里能钉住两个分支，而不必等真发布换平台才暴露。
   const zipOnWindows = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform: 'win32' })
+  // 钉**完整路径**而不只是后缀：`/\System32[\\/]tar\.exe$/` 会接受一个与本项目选路
+  // 无关（甚至不存在）的 System32\tar.exe，等于只断言了「像 Windows 自带」。
+  const expectedTar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
   check(
-    /System32[\\/]tar\.exe$/.test(zipOnWindows.command),
-    'Windows 上解 zip 必须用系统自带 bsdtar（%SystemRoot%\\System32\\tar.exe；PATH 上的裸 tar.exe 可能是 GNU tar，读不了 zip）'
+    zipOnWindows.command === expectedTar,
+    'Windows 上解 zip 必须用 %SystemRoot%\\System32\\tar.exe（PATH 上的裸 tar.exe 可能是 GNU tar，读不了 zip）'
   )
   check(
     JSON.stringify(zipOnWindows.args) === JSON.stringify(['-xf', 'a.zip', '-C', 'd']),

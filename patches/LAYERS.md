@@ -816,7 +816,7 @@ conflict 属内容搜索与行号窗口的差异，合并后 0 冲突）。
 
 | 文件 | finding | 处理 |
 |---|---|---|
-| `cordis-plugin-loader`（Major ×2） | ① `!resolve` 分支把 require 入口放在裸 `import(name)` 之前，改变了既有加载顺序；② 有 resolver 时 `resolve(name)` 失败直接抛出，丢了「只有 `require` 条件导出」包的救援 | `!resolve` 分支恢复**裸 import 第一路径**，仅当错误码属解析失败（`ERR_MODULE_NOT_FOUND` / `MODULE_NOT_FOUND` / `ERR_UNSUPPORTED_DIR_IMPORT`）才回退 `createRequire`；resolver 分支在 `resolve(name)` 抛错时同样救援——两处都**只把 `req.resolve` 放进 try**，`import` 在 try 外 ⇒ 插件顶层异常不被吞、半执行模块不经另一入口二次执行。hunk 头重算为 `@@ -579,8 +607,57 @@` |
+| `cordis-plugin-loader`（Major ×2） | ① `!resolve` 分支把 require 入口放在裸 `import(name)` 之前，改变了既有加载顺序；② 有 resolver 时 `resolve(name)` 失败直接抛出，丢了「只有 `require` 条件导出」包的救援 | `!resolve` 分支恢复**裸 import 第一路径**，并先用 `import.meta.resolve(name)` **只判可解析性**（不执行；与裸 import 同一解析作用域）；不可解析才回退 `createRequire`。链接 / 执行期异常（含**插件依赖**缺失导致的 `ERR_MODULE_NOT_FOUND`）原样上抛，不会被误判成「specifier 不可解析」而二次执行；resolver 分支在 `resolve(name)` 抛错时同样救援——两处都**只把 `req.resolve` 放进 try**，`import` 在 try 外。hunk 头重算为 `@@ -579,8 +607,56 @@` |
 | `cordis-plugin-loader`（同类，未报） | 失效 `file://` 修复的 warn 写成 `ctx.logger?.warn?.`，logger 缺失时静默 | 改 `ctx.logger.warn`（同文件上游另有 4 处非可选调用，logger 必然存在） |
 | `typert-registry`（两侧同文，中） | `ctx.logger?.warn(...)` 在 logger 缺失时把重复注册变成**完全静默**的接管，违反 §7.1 规则 3 | 9 处改 `ctx.logger.warn(...)`（三个 lib 文件各 3 处；上游同文件另有 6 处非可选调用） |
 | `ui-deliverables`（Minor） | 先剥位置后缀再匹配 ⇒ 同时交付 `notes` 与 `notes#L10` 时会打开**错的文件** | 先做**精确匹配**（原值 / basename），有命中即用；否则再剥后缀（同一行改写，hunk 头不变） |

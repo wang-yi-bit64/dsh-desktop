@@ -36,28 +36,27 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
  			if (this.ctx.loader.internal) {
  				parent = this.ctx.baseUrl;
  				return await this.ctx.loader.internal.import(name, parent, {});
-@@ -579,8 +607,57 @@ var EntryTree = class EntryTree {
+@@ -579,8 +607,56 @@ var EntryTree = class EntryTree {
  				));
  			} else {
  				const resolve = await createResolve(this.ctx.baseUrl);
 +				if (!resolve) {
 +					// `createResolve` returns undefined when no `package.json` scope is
 +					// reachable from baseUrl, or when `<scope>/.cordis` cannot be
-+					// written. Keep upstream's order — a bare `import(name)` first —
-+					// and fall back to the require-based resolver only when that import
-+					// fails to *resolve* the specifier: an exception thrown while the
-+					// module evaluates must propagate unmasked, and must not re-run the
-+					// module through an entry whose conditional exports may differ.
++					// written. Keep upstream's order — a bare `import(name)` first — but
++					// establish resolvability **without executing** it: `ERR_MODULE_NOT_FOUND`
++					// from the import can equally come from a missing nested dependency,
++					// and rescuing that shape would mask the real error and re-run a
++					// half-executed module through an entry whose conditional exports
++					// may differ. `import.meta.resolve` shares this module's resolution
++					// scope with the bare import, so it answers that question exactly.
++					let bare = true;
 +					try {
-+						return await import(name);
-+					} catch (error) {
-+						const resolutionFailure = error !== null && typeof error === "object" && (
-+							error.code === "ERR_MODULE_NOT_FOUND" ||
-+							error.code === "MODULE_NOT_FOUND" ||
-+							error.code === "ERR_UNSUPPORTED_DIR_IMPORT"
-+						);
-+						if (!resolutionFailure || !this.ctx.baseUrl) throw error;
++						import.meta.resolve(name);
++					} catch {
++						bare = false;
 +					}
++					if (bare) return await import(name);
 +					let rescued;
 +					try {
 +						const { createRequire } = await import("node:module");
