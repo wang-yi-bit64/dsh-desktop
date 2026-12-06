@@ -360,8 +360,17 @@ git fetch --prune --prune-tags   # 让本地跟随远端清掉
 
 | 目标 | 上游线（`upstreamDistTag`） | 固定的 DSH | 补丁 / vendored | 桌面后缀（`publishChannel`） | 对应的桌面版本形态 |
 |------|--------|-----------|----------------|------------------|------------------|
-| `next`（默认） | npm `next` dist-tag | `0.2.2-rc.3`（2026-11-14 推进） | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
-| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](../docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.2.2-alpha.3`（2026-11-08 推进） | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+| `next`（默认） | npm `next` dist-tag | `0.2.2-rc.5`（2026-12-06 推进） | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
+| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](../docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.2.3-alpha.4`（2026-12-06 推进） | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+
+> 〔2026-12-06〕双线同批推进：`next` 自 `0.2.2-rc.3` 推进到 **`0.2.2-rc.5`**，`alpha` 跨 minor
+> 自 `0.2.2-alpha.3` 推进到 **`0.2.3-alpha.4`**（alpha.4 新增实验性 Environment / 会话续跑插件）。
+> alpha 线的 `client-ui-*` 与 `typert-registry` 浏览器产物已 minified（与 rc 线同形），5 个宿主
+> 文件逐锚点重建；`llm-deepseek` 的 `providerError` 随上游搬移后在新位置重放；`llm-pi-ai` 采
+> `statusSource` 并按终版顺序保留 403→FORBIDDEN。**供应链同批两处适配**：alpha 的
+> `cordis-plugin-loader` 补丁随上游范围前进到 `1.2.0-alpha.3`（旧文件名会把 loader 钉回过旧
+> 版本），内置 `NODE_VERSION` 升到 `24.23.0`（alpha 上游 engines 要求 `^24.22.3`）。两线复检
+> clean 12 / conflict 0。逐条裁定见 [`patches/LAYERS.md`](../patches/LAYERS.md) 的 2026-12-06 记录。
 
 > 〔2026-11-14〕next 线自 `0.2.2-rc.1` 推进到 **`0.2.2-rc.3`**（上游 `dsh-v0.2.2-rc.3`
 > 发布于 2026-11-13；alpha 线同日不动）：**上游 rc.2 起把 `client-ui-*` 与

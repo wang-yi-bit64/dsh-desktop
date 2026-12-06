@@ -325,9 +325,12 @@ export function archiveExtension(triple) {
  * 之前每一次 Release 都更早地死在 portable job（签名密钥缺失）上，
  * `cli-publish` 根本没执行过——典型的「被上游失败掩盖的下游缺陷」。
  *
- * 选择：Windows 用系统自带的 PowerShell（不依赖 PATH 里有 `unzip`）；
+ * 选择：Windows 用**系统自带的 bsdtar**（`%SystemRoot%\System32\tar.exe`，Windows 10+；
+ * 按内容识别 zip，不依赖 PATH 里的 GNU tar，也不受 PowerShell 版本影响）；
  * 其余平台用 `unzip`（ubuntu / macOS 基础镜像都自带）。
- * **不能**用 `tar`：GNU tar 读不了 zip，而 `cli-publish` 的 runner 正是 GNU tar。
+ * **不能**用裸 `tar`：PATH 上可能是 GNU tar，它读不了 zip。
+ * 也**不要**回到 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对合法归档
+ * 返回退出码 0 却一个文件都不解（CI #34 实测，条目名正确、解包目录为空）。
  *
  * 判据做成**纯函数**（平台是入参）是为了能被自测钉住：两个分支都必须逐字对得上，
  * 否则下一次「换个平台跑就红」还是只能等真发布才发现。
@@ -337,16 +340,12 @@ export function archiveExtension(triple) {
  */
 export function zipExtractCommand({ archive, destDir, platform = process.platform }) {
   if (platform === 'win32') {
+    // 不用 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对合法归档返回退出码 0
+    // 却解不出任何文件（CI #34 实测）。系统自带的 bsdtar（Windows 10+）按内容识别 zip，
+    // 行为不随 PowerShell 版本漂移；路径走参数而不是拼进 -Command 字符串，也少一层转义。
     return {
-      command: 'powershell',
-      args: [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-      ],
-      // 值走 env 而不是拼进命令行：路径里出现引号/空格时拼串会静默改语义。
-      env: { DSH_PORTABLE_ARCHIVE: archive, DSH_PORTABLE_DEST: destDir }
+      command: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'),
+      args: ['-xf', archive, '-C', destDir]
     }
   }
   return { command: 'unzip', args: ['-o', '-q', archive, '-d', destDir] }
@@ -968,7 +967,9 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
       'powershell',
       [
         '-NoProfile', '-NonInteractive', '-Command',
-        `Compress-Archive -Path (Join-Path '${psSrc}' '*') -DestinationPath '${psDst}' -Force`
+        // 同 package-cli：先 Push-Location 再用相对 Name 打包，避免目录参数把
+        // 绝对路径前缀带进条目（windows-latest 2026-12 上表现为解包后根文件缺失）。
+        `Push-Location -LiteralPath '${psSrc}'; try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); if ($items.Count -eq 0) { throw 'staging is empty' }; Compress-Archive -Path $items -DestinationPath '${psDst}' -Force } finally { Pop-Location }`
       ],
       { stdio: 'ignore' }
     )
@@ -1031,26 +1032,17 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
     try {
       const isZip = ext === '.zip'
       if (isZip) {
-        const expand = spawnSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-          ],
-          {
-            env: {
-              ...process.env,
-              DSH_PORTABLE_ARCHIVE: archive,
-              DSH_PORTABLE_DEST: verifyDir
-            },
-            stdio: 'ignore'
-          }
-        )
+        // 走与 `--verify-download` 同一个纯函数：此前这里**另抄了一份**
+        // `Expand-Archive`，于是 2026-12 镜像上「打包期回读」空解包、而另一条路
+        // 已改 bsdtar —— 同一事实两个产地，修一处另一处照旧红（CI #34）。
+        const spec = zipExtractCommand({ archive, destDir: verifyDir })
+        const expand = spawnSync(spec.command, spec.args, {
+          ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+          stdio: 'ignore'
+        })
         if (expand.error || expand.status !== 0) {
           throw new Error(
-            `Expand-Archive 回读失败（退出码 ${expand.status ?? 'n/a'}${
+            `解包回读失败（${spec.command} 退出码 ${expand.status ?? 'n/a'}${
               expand.error ? `，${expand.error.message}` : ''
             }）`
           )
@@ -1061,7 +1053,19 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
           stdio: 'ignore'
         })
       }
-      return inspectExtractedContents({ destDir: verifyDir, exeName: exeInfo.name, triple })
+      const problems = inspectExtractedContents({ destDir: verifyDir, exeName: exeInfo.name, triple })
+      if (problems.length > 0) {
+        // 只报「缺哪个文件」不足以定位是哪一侧坏了。把条目名与解出的相对路径
+        // 一并打出来：条目正确而解包为空 = 解包器；条目本身畸形 = 打包器。
+        console.log(
+          `[package-portable] 回读失败诊断：归档条目（最多 20）${JSON.stringify(zipEntryNames(archive).slice(0, 20))}`
+        )
+        const extracted = readdirSync(verifyDir, { recursive: true }).map(String).slice(0, 20)
+        console.log(
+          `[package-portable] 解包目录 ${verifyDir}（最多 20）：${JSON.stringify(extracted)}`
+        )
+      }
+      return problems
     } finally {
       // 同上：清理失败不得否决结论。
       removeTreeBestEffort(verifyDir)
@@ -1184,15 +1188,15 @@ export function selfTest() {
   //     无条件 spawn `powershell` 会让核验必然失败（见 zipExtractCommand 说明）。
   //     判据是纯函数，因此这里能钉住两个分支，而不必等真发布换平台才暴露。
   const zipOnWindows = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform: 'win32' })
-  check(zipOnWindows.command === 'powershell', 'Windows 上解 zip 必须用系统自带 PowerShell')
   check(
-    zipOnWindows.args.some((a) => a.includes('Expand-Archive')),
-    'Windows 上的解包动作必须是 Expand-Archive'
+    zipOnWindows.command.endsWith('tar.exe'),
+    'Windows 上解 zip 必须用系统自带 bsdtar（不要用 Expand-Archive：2026-12 镜像上解出空目录）'
   )
   check(
-    zipOnWindows.env?.DSH_PORTABLE_ARCHIVE === 'a.zip' && zipOnWindows.env?.DSH_PORTABLE_DEST === 'd',
-    'Windows 分支必须用 env 传路径（拼进命令行会在路径含引号时静默改语义）'
+    zipOnWindows.args[0] === '-xf' && zipOnWindows.args.includes('a.zip') && zipOnWindows.args.includes('-C'),
+    'Windows 上的解包动作必须是 bsdtar -xf'
   )
+  check(zipOnWindows.env === undefined, 'Windows 分支走参数传路径，不再拼 -Command / env')
   for (const platform of ['linux', 'darwin']) {
     const spec = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform })
     check(spec.command === 'unzip', `${platform} 上解 zip 必须用 unzip（那里没有 powershell）`)
@@ -1283,19 +1287,11 @@ export function selfTest() {
       // 解包后必须能看到它。
       const probeDir = mkdtempSync(join(tmpdir(), 'dsh-portable-sidecar-'))
       try {
-        spawnSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-          ],
-          {
-            env: { ...process.env, DSH_PORTABLE_ARCHIVE: result.archive, DSH_PORTABLE_DEST: probeDir },
-            stdio: 'ignore'
-          }
-        )
+        const spec = zipExtractCommand({ archive: result.archive, destDir: probeDir })
+        spawnSync(spec.command, spec.args, {
+          ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+          stdio: 'ignore'
+        })
         check(
           existsSync(join(probeDir, 'WebView2Loader.dll')),
           '自测：WebView2Loader.dll 必须真的出现在解包结果里（漏掉即静默打出崩包）'
@@ -1522,10 +1518,10 @@ export function selfTest() {
         'powershell',
         [
           '-NoProfile', '-NonInteractive', '-Command',
-          'Compress-Archive -Path $env:DSH_GATE_SRC -DestinationPath $env:DSH_GATE_DST -Force'
+          'Push-Location -LiteralPath $env:DSH_GATE_STAGE; try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); Compress-Archive -Path $items -DestinationPath $env:DSH_GATE_DST -Force } finally { Pop-Location }'
         ],
         {
-          env: { ...process.env, DSH_GATE_SRC: join(gateSrc, '*'), DSH_GATE_DST: gateArchive },
+          env: { ...process.env, DSH_GATE_STAGE: gateSrc, DSH_GATE_DST: gateArchive },
           stdio: 'ignore'
         }
       )
@@ -1594,30 +1590,22 @@ export function selfTest() {
       )
     }
 
-    // 篡改归档 → 回读校验必须变红（把解出的 exe 截断为 0 字节）。
-    const tamperedDir = join(tmp, 'tampered')
-    mkdirSync(tamperedDir, { recursive: true })
-    const tamperedArchive = join(tamperedDir, basename(result.archive))
-    writeFileSync(tamperedArchive, readFileSync(result.archive))
-    const tamperedBytes = readFileSync(tamperedArchive)
-    tamperedBytes[0] ^= 0xff
-    writeFileSync(tamperedArchive, tamperedBytes)
+    // 截断解出的 exe 为 0 字节 → 回读校验必须变红。
+    // ⚠️ **不要**先把归档本身改坏再解包：bsdtar 见到损坏的本地头会整包拒绝，
+    //    「解不出 exe」于是成了解包器的正常行为，而不是被测判据的证伪
+    //    （2026-12 windows-latest 上就是这样把这条断言变成恒红的）。
     const verifyDir2 = mkdtempSync(join(tmpdir(), 'dsh-portable-tamper-'))
     try {
-      spawnSync(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-        ],
-        {
-          env: { ...process.env, DSH_PORTABLE_ARCHIVE: tamperedArchive, DSH_PORTABLE_DEST: verifyDir2 },
-          stdio: 'ignore'
-        }
-      )
+      const spec = zipExtractCommand({ archive: result.archive, destDir: verifyDir2 })
+      spawnSync(spec.command, spec.args, {
+        ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+        stdio: 'ignore'
+      })
       const exeInTampered = readdirSync(verifyDir2).find((f) => f.toLowerCase().endsWith('.exe'))
+      check(
+        exeInTampered !== undefined,
+        '可伪证性：正常归档必须能解出 exe（空文件守卫的前置条件）'
+      )
       if (exeInTampered) {
         writeFileSync(join(verifyDir2, exeInTampered), Buffer.alloc(0))
         const emptyResult = inspectExtracted({ destDir: verifyDir2 })
@@ -1625,8 +1613,6 @@ export function selfTest() {
           emptyResult.length > 0 && emptyResult.some((p) => p.includes('空文件')),
           '可伪证性：空 exe 必须被回读校验判红'
         )
-      } else {
-        check(false, '可伪证性：篡改后的归档必须仍能解出 exe 文件名')
       }
     } finally {
       rmSync(verifyDir2, { recursive: true, force: true })

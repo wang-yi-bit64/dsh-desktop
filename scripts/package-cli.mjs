@@ -412,6 +412,41 @@ function run(command, args, opts = {}) {
   if (out.status !== 0) {
     throw new Error(`${command} 退出码 ${out.status}\n${out.stderr || out.stdout || ''}`.trim())
   }
+  return out
+}
+
+/**
+ * 只读 zip 中央目录，返回条目名。仅用于失败诊断（不参与打包判据）。
+ *
+ * 独立实现而非复用 `package-portable.mjs` 的读取器：本文件不应为了一个
+ * 诊断字段把便携版打包器（Windows 独占、千行）拉进模块图。
+ *
+ * @param {string} file
+ * @returns {string[]}
+ */
+function zipEntryNames(file) {
+  const buf = readFileSync(file)
+  let eocd = -1
+  for (let pos = buf.length - 22; pos >= 0; pos -= 1) {
+    if (buf.readUInt32LE(pos) !== 0x06054b50) continue
+    if (pos + 22 + buf.readUInt16LE(pos + 20) === buf.length) {
+      eocd = pos
+      break
+    }
+  }
+  if (eocd === -1) return []
+  const total = buf.readUInt16LE(eocd + 10)
+  let pos = buf.readUInt32LE(eocd + 16)
+  const names = []
+  for (let i = 0; i < total; i += 1) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) break
+    const nameLength = buf.readUInt16LE(pos + 28)
+    const extraLength = buf.readUInt16LE(pos + 30)
+    const commentLength = buf.readUInt16LE(pos + 32)
+    names.push(buf.subarray(pos + 46, pos + 46 + nameLength).toString('utf8'))
+    pos += 46 + nameLength + extraLength + commentLength
+  }
+  return names
 }
 
 /**
@@ -431,7 +466,15 @@ function createArchive({ stageDir, archivePath, triple }) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "Compress-Archive -Path (Join-Path $env:DSH_CLI_STAGE '*') -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
+        // 用**相对子项名**而不是绝对路径：Compress-Archive 对目录参数会保留传入的
+        // 绝对路径前缀（2026-12 windows-latest 上表现为解包后找不到根文件）。
+        // Push-Location 到 staging 后按 Name 打包，条目根恒为 staging 的子项，
+        // 文件与目录两种形态一致，也不依赖 PowerShell 5.1 / 7.x 的通配展开差异。
+        "Push-Location -LiteralPath $env:DSH_CLI_STAGE; " +
+          "try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); " +
+          "if ($items.Count -eq 0) { throw 'staging is empty' }; " +
+          "Compress-Archive -Path $items -DestinationPath $env:DSH_CLI_ARCHIVE -Force } " +
+          'finally { Pop-Location }'
       ],
       { env: { ...process.env, DSH_CLI_STAGE: stageDir, DSH_CLI_ARCHIVE: archivePath } }
     )
@@ -443,16 +486,20 @@ function createArchive({ stageDir, archivePath, triple }) {
 /** 解归档（只用于回读校验，不对外提供「解包安装」的语义）。同上：`-f` 只给相对名。 */
 function extractArchive({ archivePath, destDir, triple }) {
   if (archiveExtension(triple) === '.zip') {
-    run(
-      'powershell',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -Path $env:DSH_CLI_ARCHIVE -DestinationPath $env:DSH_CLI_DEST -Force'
-      ],
-      { env: { ...process.env, DSH_CLI_ARCHIVE: archivePath, DSH_CLI_DEST: destDir } }
-    )
+    // 不用 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对**合法且条目正确**
+    // 的归档返回退出码 0 却解不出任何文件（CI #34 实测：条目为 dsh-host-cli.exe /
+    // LICENSE / README.txt，解包目录为空）。改用系统自带的 bsdtar（Windows 10+ 的
+    // `%SystemRoot%\System32\tar.exe`）——它按内容识别 zip，行为不随 PowerShell 版本漂移。
+    const tarExe =
+      process.platform === 'win32'
+        ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+        : null
+    if (tarExe === null) {
+      // 非 Windows 上打出 Windows 产物只发生在本地演练：用 unzip（GNU tar 读不了 zip）。
+      run('unzip', ['-o', '-q', archivePath, '-d', destDir])
+    } else {
+      run(tarExe, ['-xf', archivePath, '-C', destDir])
+    }
     return
   }
   run('tar', ['-xzf', basename(archivePath), '-C', destDir], { cwd: dirname(archivePath) })
@@ -517,7 +564,19 @@ export function packageCli({ binPath, triple, outDir, hostTriple: host }) {
       expectExecutable: process.platform !== 'win32'
     })
     if (problems.length > 0) {
-      throw new Error(`归档回读校验失败：\n  - ${problems.join('\n  - ')}`)
+      // 只报「缺哪个文件」在 Windows 上不足以定位：解包器可能把内容放进子目录。
+      // 把实际解出的相对路径一并带上（截断），否则下一轮还是只能猜。
+      const extracted = readdirSync(verifyDir, { recursive: true }).map(String).slice(0, 20)
+      const entries = archive.endsWith('.zip') ? zipEntryNames(archive).slice(0, 20) : []
+      throw new Error(
+        `归档回读校验失败：\n  - ${problems.join('\n  - ')}\n` +
+          `  归档条目（最多 20 项）：${
+            entries.length === 0 ? '（空 / 非 zip）' : `\n    - ${entries.join('\n    - ')}`
+          }\n` +
+          `  解包目录 ${verifyDir} 内容（最多 20 项）：${
+            extracted.length === 0 ? '（空）' : `\n    - ${extracted.join('\n    - ')}`
+          }`
+      )
     }
 
     // 4) 产物执行自检：解包出来那一份**真的跑一次**（同三元组时才可能）。

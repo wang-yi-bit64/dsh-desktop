@@ -1,8 +1,8 @@
 diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 --- a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 +++ b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
-@@ -339,18 +339,64 @@ var EntryTree = class EntryTree {
- 		if (name.startsWith("cordis:")) return this.ctx.loader.builtins[name.slice(7)];
+@@ -568,6 +568,34 @@ var EntryTree = class EntryTree {
+ 		let unresolved;
  		return composeError(async (info) => {
  			info.offset += 3;
 +			// A resolver upstream of the loader may hand over an absolute entry URL
@@ -33,43 +33,36 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +					}
 +				}
 +			}
- 			if (this.ctx.loader.internal) return await this.ctx.loader.internal.import(name, this.ctx.baseUrl, {});
- 			else if (name.startsWith(".")) return await import(__rewriteRelativeImportExtension(
- 				/* @vite-ignore */
- 				new URL(name, this.ctx.baseUrl).href
- 			));
--			else {
--				const resolve = await createResolve(this.ctx.baseUrl);
--				return await import(__rewriteRelativeImportExtension(
--					/* @vite-ignore */
--					resolve ? resolve(name) : name
--				));
--			}
-+			else {
-+				try {
-+					const resolve = await createResolve(this.ctx.baseUrl);
-+					return await import(__rewriteRelativeImportExtension(
-+						/* @vite-ignore */
-+						resolve ? resolve(name) : name
-+					));
-+				} catch (error) {
+ 			if (this.ctx.loader.internal) {
+ 				parent = this.ctx.baseUrl;
+ 				return await this.ctx.loader.internal.import(name, parent, {});
+@@ -579,8 +607,28 @@ var EntryTree = class EntryTree {
+ 				));
+ 			} else {
+ 				const resolve = await createResolve(this.ctx.baseUrl);
++				if (!resolve) {
 +					// `createResolve` returns undefined when no `package.json` scope is
 +					// reachable from baseUrl, or when `<scope>/.cordis` cannot be
-+					// written — and it degrades to a bare `import(name)` in that case,
-+					// which cannot see a package that only declares a CJS `main`.
-+					// Keep the require-based rescue as the last resort.
++					// written — it then degrades to a bare `import(name)`, which cannot
++					// see a package that only declares a CJS `main`. Rescue that shape —
++					// and only that shape — via the require-based resolver: a top-level
++					// exception thrown by the plugin itself must propagate unmasked (a
++					// try/catch around the whole import would re-run a half-executed
++					// module through the require entry, whose conditional exports may
++					// differ from the import entry).
 +					if (this.ctx.baseUrl) {
 +						try {
 +							const { createRequire } = await import("node:module");
 +							const { pathToFileURL } = await import("node:url");
 +							const req = createRequire(new URL("package.json", this.ctx.baseUrl).href);
-+							const resolved = req.resolve(name);
-+							return await import(pathToFileURL(resolved).href);
++							return await import(pathToFileURL(req.resolve(name)).href);
 +						} catch {}
 +					}
-+					throw error;
++					return await import(name);
 +				}
-+			}
- 		}, getOuterStack);
- 	}
- };
+ 				let url = name;
+-				if (resolve) try {
++				try {
+ 					url = resolve(name);
+ 				} catch (error) {
+ 					unresolved = error;

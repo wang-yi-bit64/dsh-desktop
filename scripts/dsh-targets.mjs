@@ -109,17 +109,17 @@ export const DSH_TARGETS = {
     upstreamDistTag: 'next',
     publishChannel: 'rc',
     status: 'active',
-    dshVersion: '0.2.2-rc.3',
+    dshVersion: '0.2.2-rc.5',
     summary:
-      '上游 rc 线（当前 0.2.2-rc.3，2026-11-14 从 0.2.2-rc.1 推进；上游 rc.2 起 client-ui-* 与 typert-registry 的浏览器产物从 pretty-printed 改为 minified 打包，4 个 ui-* 补丁 + typert client.browser.js 按 minified 锚点重建（逐锚点断言唯一命中），其余 7 个补丁三路合并移植；llm-pi-ai 采上游 statusSource 形态并保留 403→FORBIDDEN 拆分。本轮 0 退役。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 rc 线（当前 0.2.2-rc.5，2026-12-06 从 0.2.2-rc.3 推进；rc.4 修模型异常响应处理与桌面端 LiveShare 创建，rc.5 让 DeepSeek 模型使用服务端搜索。12 个补丁中 10 个三路合并自动干净，2 处人工裁定——dsh 主包取上游依赖串并保留 3 条桌面包插入、ui-sidebar 的 data-dsh-sidebar-* 锚点在 minified 新产物上按唯一锚点重建。本轮 0 退役。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   },
   alpha: {
     upstreamDistTag: 'alpha',
     publishChannel: 'alpha',
     status: 'active',
-    dshVersion: '0.2.2-alpha.3',
+    dshVersion: '0.2.3-alpha.4',
     summary:
-      '上游 alpha 线（当前 0.2.2-alpha.3，2026-11-08 从 0.2.1-alpha.5 推进；上游 alpha.3 与 rc 线同代，含统一右键/键盘菜单、自动化任务宿主级管理、Git 工作树入口。本轮 0 退役：12 个补丁经三路合并移植，4 处冲突人工裁定——dsh 主包依赖串随上游、file-upload 接管语义映射新字段名 agentResolution.resolver、deliverables 删 paths===null 早退保留上游新参数表、sidebar 锚点属性与上游 a11y 演进并存。另：cordis-plugin-loader 补丁按独立版本号 1.0.7-alpha.2 重做（旧文件名 1.0.3 会把 loader 钉回 1.0.3，与上游 ~1.0.7-alpha.2 不符）。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 alpha 线（当前 0.2.3-alpha.4，2026-12-06 从 0.2.2-alpha.3 跨 minor 推进；alpha.4 新增实验性 Environment（SSH 远端沙箱执行）与会话续跑插件，工作区支持归档全部会话，并大幅改善启动/会话加载/页面交互速度。上游 alpha.4 的 client-ui-* 与 typert-registry 浏览器产物已改为 minified（与 rc 线 rc.2 同形）：5 个宿主文件按唯一锚点重建，llm-deepseek 的 providerError 随上游搬移后在新位置重放、llm-pi-ai 采 statusSource 形态并按终版顺序保留 403→FORBIDDEN，dsh 主包取上游依赖串并保留 3 条桌面包插入。本轮 0 退役。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   }
 }
 
