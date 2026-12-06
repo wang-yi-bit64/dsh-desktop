@@ -431,7 +431,13 @@ function createArchive({ stageDir, archivePath, triple }) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "Compress-Archive -Path (Join-Path $env:DSH_CLI_STAGE '*') -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
+        // 显式枚举 staging 的子项，而不是 `-Path <dir>\*`：通配展开时「条目的根是
+        // 子项还是父目录」由 PowerShell 版本 / 镜像决定（同 `Compress-Archive` 在
+        // 5.1 与 7.x 上写反斜杠 / 正斜杠的先例）。显式 FullName 让条目根恒为
+        // staging 的子项，避免解包后多一层临时目录名。
+        "$items = @(Get-ChildItem -LiteralPath $env:DSH_CLI_STAGE -Force | ForEach-Object { $_.FullName }); " +
+          "if ($items.Count -eq 0) { throw 'staging is empty: ' + $env:DSH_CLI_STAGE }; " +
+          "Compress-Archive -Path $items -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
       ],
       { env: { ...process.env, DSH_CLI_STAGE: stageDir, DSH_CLI_ARCHIVE: archivePath } }
     )
@@ -517,7 +523,15 @@ export function packageCli({ binPath, triple, outDir, hostTriple: host }) {
       expectExecutable: process.platform !== 'win32'
     })
     if (problems.length > 0) {
-      throw new Error(`归档回读校验失败：\n  - ${problems.join('\n  - ')}`)
+      // 只报「缺哪个文件」在 Windows 上不足以定位：解包器可能把内容放进子目录。
+      // 把实际解出的相对路径一并带上（截断），否则下一轮还是只能猜。
+      const extracted = readdirSync(verifyDir, { recursive: true }).map(String).slice(0, 20)
+      throw new Error(
+        `归档回读校验失败：\n  - ${problems.join('\n  - ')}\n` +
+          `  解包目录 ${verifyDir} 内容（最多 20 项）：${
+            extracted.length === 0 ? '（空）' : `\n    - ${extracted.join('\n    - ')}`
+          }`
+      )
     }
 
     // 4) 产物执行自检：解包出来那一份**真的跑一次**（同三元组时才可能）。
