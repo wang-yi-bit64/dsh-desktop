@@ -216,7 +216,17 @@
       "patchTarget": "next",
       "upstreamDistTag": "next",
       "status": "active",
-      "builds": []
+      "builds": [
+        {
+          "channel": "rc",
+          "n": 1,
+          "desktopVersion": "0.2.2-rc.5.1",
+          "tag": "v0.2.2-rc.5.1",
+          "date": "2026-12-06",
+          "upstreamTag": "dsh-v0.2.2-rc.5",
+          "upstreamCommit": "9c2670d3bce5275e0d1610272958121af87787bb"
+        }
+      ]
     },
     "0.2.3-alpha.4": {
       "patchTarget": "alpha",

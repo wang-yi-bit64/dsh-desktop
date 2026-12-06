@@ -7,6 +7,21 @@
 
 <!-- changelog-entries -->
 
+## [0.2.2-rc.5.1] - 2026-12-06
+
+### 🐛 修复
+
+- land PR #34 review findings (loader/typert/deliverables/scripts) (#36) ([a30e6fe](https://github.com/wang-yi-bit64/dsh-desktop/commit/a30e6fe80bd3d8eab7a723bae51e5f7d096f1261))
+- **release**: F15 复发修好——发布末尾自动归一 prerelease + 自动 L2 核对 (#33) ([d49a639](https://github.com/wang-yi-bit64/dsh-desktop/commit/d49a639436d6ff244da78a3f2e37abaac1a28d20))
+
+### 📝 文档
+
+- **runbook**: 登记 2026-11-15 旧模型 tag/Release 清退（12 tag + 2 Release） ([f20280d](https://github.com/wang-yi-bit64/dsh-desktop/commit/f20280dbae6cdd7b72f062b2cf152418c8cad07a))
+
+### 📦 构建与打包
+
+- advance DSH anchors to 0.2.2-rc.5 / 0.2.3-alpha.4 (#34) ([2c990b0](https://github.com/wang-yi-bit64/dsh-desktop/commit/2c990b06996e8e6ba3051bff1dd8c4680336bae0))
+
 ## [0.2.2-rc.3.1] - 2026-11-15
 
 ### ✨ 新功能
