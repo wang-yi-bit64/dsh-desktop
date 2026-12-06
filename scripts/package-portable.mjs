@@ -1590,22 +1590,22 @@ export function selfTest() {
       )
     }
 
-    // 篡改归档 → 回读校验必须变红（把解出的 exe 截断为 0 字节）。
-    const tamperedDir = join(tmp, 'tampered')
-    mkdirSync(tamperedDir, { recursive: true })
-    const tamperedArchive = join(tamperedDir, basename(result.archive))
-    writeFileSync(tamperedArchive, readFileSync(result.archive))
-    const tamperedBytes = readFileSync(tamperedArchive)
-    tamperedBytes[0] ^= 0xff
-    writeFileSync(tamperedArchive, tamperedBytes)
+    // 截断解出的 exe 为 0 字节 → 回读校验必须变红。
+    // ⚠️ **不要**先把归档本身改坏再解包：bsdtar 见到损坏的本地头会整包拒绝，
+    //    「解不出 exe」于是成了解包器的正常行为，而不是被测判据的证伪
+    //    （2026-12 windows-latest 上就是这样把这条断言变成恒红的）。
     const verifyDir2 = mkdtempSync(join(tmpdir(), 'dsh-portable-tamper-'))
     try {
-      const spec = zipExtractCommand({ archive: tamperedArchive, destDir: verifyDir2 })
+      const spec = zipExtractCommand({ archive: result.archive, destDir: verifyDir2 })
       spawnSync(spec.command, spec.args, {
         ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
         stdio: 'ignore'
       })
       const exeInTampered = readdirSync(verifyDir2).find((f) => f.toLowerCase().endsWith('.exe'))
+      check(
+        exeInTampered !== undefined,
+        '可伪证性：正常归档必须能解出 exe（空文件守卫的前置条件）'
+      )
       if (exeInTampered) {
         writeFileSync(join(verifyDir2, exeInTampered), Buffer.alloc(0))
         const emptyResult = inspectExtracted({ destDir: verifyDir2 })
@@ -1613,8 +1613,6 @@ export function selfTest() {
           emptyResult.length > 0 && emptyResult.some((p) => p.includes('空文件')),
           '可伪证性：空 exe 必须被回读校验判红'
         )
-      } else {
-        check(false, '可伪证性：篡改后的归档必须仍能解出 exe 文件名')
       }
     } finally {
       rmSync(verifyDir2, { recursive: true, force: true })
