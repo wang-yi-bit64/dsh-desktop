@@ -823,7 +823,7 @@ conflict 属内容搜索与行号窗口的差异，合并后 0 冲突）。
 | `scripts/package-portable.mjs`（Minor） | Windows 自测只断言 `endsWith('tar.exe')` / `includes('-C')`：裸 `tar.exe`（PATH 可能命中 GNU tar）或删掉目标目录仍会绿 | 断言改为 `/System32[\\/]tar\.exe$/` + 完整参数（`['-xf','a.zip','-C','d']`） |
 | `scripts/package-portable.mjs`（Minor） | sidecar 探针 `stdio: 'ignore'` 且不读 `status`：解包失败会被误报成「包里缺 DLL」 | 断言解包成功，失败信息带退出码 / stderr（同 `verifyDownloaded` 形态） |
 | `scripts/package-cli.mjs` + 新增 `scripts/zip-entries.mjs`（Low） | CLI 的诊断读取器与便携打包器的中央目录解析是两份手写实现，无任何联动 | 抽到 `scripts/zip-entries.mjs`（只依赖 `node:fs`），两边共用；`package-portable.mjs` re-export 保持导出面 |
-| `patches/LAYERS.md`（Minor） | 2026-11-15 表格里的 `403|permission_error` 未转义，GitHub 渲染把三列拆成四格 | 改为 `403\|permission_error` |
+| `patches/LAYERS.md`（Minor） | 2026-11-15 表格里的 `403\|permission_error` 未转义，GitHub 渲染把三列拆成四格 | 改为 `403\|permission_error` |
 
 `package-cli` 自测 39 项通过；`package-portable` 的 zip 侧断言在 Windows CI 的
 `portable-package:self-test` 里跑（本机 Linux 无法打包便携版，属已知边界）。
