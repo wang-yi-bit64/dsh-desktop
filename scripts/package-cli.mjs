@@ -52,6 +52,8 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { zipEntryNames } from './zip-entries.mjs'
+
 /**
  * 子进程 `stdio` 契约——**必须显式给，不是风格偏好**（2026-10-08 实测）。
  *
@@ -415,39 +417,10 @@ function run(command, args, opts = {}) {
   return out
 }
 
-/**
- * 只读 zip 中央目录，返回条目名。仅用于失败诊断（不参与打包判据）。
- *
- * 独立实现而非复用 `package-portable.mjs` 的读取器：本文件不应为了一个
- * 诊断字段把便携版打包器（Windows 独占、千行）拉进模块图。
- *
- * @param {string} file
- * @returns {string[]}
- */
-function zipEntryNames(file) {
-  const buf = readFileSync(file)
-  let eocd = -1
-  for (let pos = buf.length - 22; pos >= 0; pos -= 1) {
-    if (buf.readUInt32LE(pos) !== 0x06054b50) continue
-    if (pos + 22 + buf.readUInt16LE(pos + 20) === buf.length) {
-      eocd = pos
-      break
-    }
-  }
-  if (eocd === -1) return []
-  const total = buf.readUInt16LE(eocd + 10)
-  let pos = buf.readUInt32LE(eocd + 16)
-  const names = []
-  for (let i = 0; i < total; i += 1) {
-    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) break
-    const nameLength = buf.readUInt16LE(pos + 28)
-    const extraLength = buf.readUInt16LE(pos + 30)
-    const commentLength = buf.readUInt16LE(pos + 32)
-    names.push(buf.subarray(pos + 46, pos + 46 + nameLength).toString('utf8'))
-    pos += 46 + nameLength + extraLength + commentLength
-  }
-  return names
-}
+// zip 中央目录读取器与便携版打包器共用 `scripts/zip-entries.mjs` 的唯一实现：
+// 原先这里为「不把 Windows 独占的便携打包器拉进模块图」另抄了一份，代价是两份
+// 手写解析器会随时间漂移（PR #34 的 qodo finding）。抽出的模块只依赖 `node:fs`，
+// 既没有模块图负担，也不再有两个产地。
 
 /**
  * 建归档：Windows 目标用 PowerShell `Compress-Archive`，其余用 `tar -czf`。
