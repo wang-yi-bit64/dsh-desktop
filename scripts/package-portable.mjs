@@ -43,6 +43,7 @@ import { fileURLToPath } from 'node:url'
 // 临时目录清理是**辅助动作**：它失败绝不能否决主结论（2026-09-23 alpha.5 的真实事故——
 // `finally` 里的 EACCES 冒泡，把一次通过的核验判成了发布失败）。见 remove-tree.mjs 模块文档。
 import { removeTreeBestEffort } from './remove-tree.mjs'
+import { readZipEntries, zipEntryNames } from './zip-entries.mjs'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -373,63 +374,10 @@ function crc32Of(buf) {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-/**
- * 从尾部定位 EOCD（`0x06054b50`）。必须校验「记录 + 注释长度 == 文件长度」：
- * 否则数据区里偶然出现的同样 4 个字节会被误当成 EOCD。
- *
- * @param {Buffer} buf
- * @returns {number} EOCD 起始偏移；找不到返回 `-1`
- */
-function findEndOfCentralDirectory(buf) {
-  const minEocd = 22
-  for (let pos = buf.length - minEocd; pos >= 0; pos -= 1) {
-    if (buf.readUInt32LE(pos) !== 0x06054b50) continue
-    const commentLen = buf.readUInt16LE(pos + 20)
-    if (pos + minEocd + commentLen === buf.length) return pos
-  }
-  return -1
-}
-
-/**
- * 读 zip 的**中央目录**，返回每个条目的名字、名字字段偏移与局部头偏移。
- *
- * 为什么读中央目录而不是扫 `PK\x03\x04`：数据区里完全可能出现同样的字节序列，
- * 扫描法会把它们当成本地头，于是改坏归档。中央目录是权威索引。
- *
- * @param {Buffer} buf
- * @returns {Array<{name: string, nameOffset: number, nameLength: number, localHeaderOffset: number}>}
- */
-export function readZipEntries(buf) {
-  const eocd = findEndOfCentralDirectory(buf)
-  if (eocd === -1) return []
-  const total = buf.readUInt16LE(eocd + 10)
-  let pos = buf.readUInt32LE(eocd + 16)
-  const entries = []
-  for (let i = 0; i < total; i += 1) {
-    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) break
-    const nameLength = buf.readUInt16LE(pos + 28)
-    const extraLength = buf.readUInt16LE(pos + 30)
-    const commentLength = buf.readUInt16LE(pos + 32)
-    entries.push({
-      name: buf.subarray(pos + 46, pos + 46 + nameLength).toString('utf8'),
-      nameOffset: pos + 46,
-      nameLength,
-      localHeaderOffset: buf.readUInt32LE(pos + 42)
-    })
-    pos += 46 + nameLength + extraLength + commentLength
-  }
-  return entries
-}
-
-/**
- * 只取条目名（供断言使用）。
- *
- * @param {string} file
- * @returns {string[]}
- */
-export function zipEntryNames(file) {
-  return readZipEntries(readFileSync(file)).map((entry) => entry.name)
-}
+// zip 中央目录读取器已抽到 `scripts/zip-entries.mjs`：同一个能力在
+// `package-cli.mjs` 的失败诊断路径上也要用，两份手写实现会随时间漂移
+// （PR #34 的 qodo finding）。re-export 保持本模块既有的导出面不变。
+export { readZipEntries, zipEntryNames }
 
 /**
  * 把 zip 里所有条目名的分隔符 `\` 规范成 `/`——**原地、定长**替换。
@@ -1188,13 +1136,16 @@ export function selfTest() {
   //     无条件 spawn `powershell` 会让核验必然失败（见 zipExtractCommand 说明）。
   //     判据是纯函数，因此这里能钉住两个分支，而不必等真发布换平台才暴露。
   const zipOnWindows = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform: 'win32' })
+  // 钉**完整路径**而不只是后缀：`/\System32[\\/]tar\.exe$/` 会接受一个与本项目选路
+  // 无关（甚至不存在）的 System32\tar.exe，等于只断言了「像 Windows 自带」。
+  const expectedTar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
   check(
-    zipOnWindows.command.endsWith('tar.exe'),
-    'Windows 上解 zip 必须用系统自带 bsdtar（不要用 Expand-Archive：2026-12 镜像上解出空目录）'
+    zipOnWindows.command === expectedTar,
+    'Windows 上解 zip 必须用 %SystemRoot%\\System32\\tar.exe（PATH 上的裸 tar.exe 可能是 GNU tar，读不了 zip）'
   )
   check(
-    zipOnWindows.args[0] === '-xf' && zipOnWindows.args.includes('a.zip') && zipOnWindows.args.includes('-C'),
-    'Windows 上的解包动作必须是 bsdtar -xf'
+    JSON.stringify(zipOnWindows.args) === JSON.stringify(['-xf', 'a.zip', '-C', 'd']),
+    'Windows 上的解包参数必须完整：-xf <archive> -C <destDir>（只断言 includes("-C") 会容忍目标目录缺失）'
   )
   check(zipOnWindows.env === undefined, 'Windows 分支走参数传路径，不再拼 -Command / env')
   for (const platform of ['linux', 'darwin']) {
@@ -1288,10 +1239,19 @@ export function selfTest() {
       const probeDir = mkdtempSync(join(tmpdir(), 'dsh-portable-sidecar-'))
       try {
         const spec = zipExtractCommand({ archive: result.archive, destDir: probeDir })
-        spawnSync(spec.command, spec.args, {
+        // 只看 existsSync 会把「解包器失败」误报成「包里缺文件」：先断言解包成功，
+        // 并把退出码 / stderr 带进失败信息（同 `verifyDownloaded` 的判据形态）。
+        const probe = spawnSync(spec.command, spec.args, {
           ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
-          stdio: 'ignore'
+          stdio: ['ignore', 'ignore', 'pipe'],
+          encoding: 'utf8'
         })
+        check(
+          !probe.error && probe.status === 0,
+          `自测：sidecar 解包必须成功（${spec.command} 退出码 ${probe.status ?? 'n/a'}${
+            probe.error ? `，${probe.error.message}` : ''
+          }${probe.stderr ? `，${String(probe.stderr).trim()}` : ''}）`
+        )
         check(
           existsSync(join(probeDir, 'WebView2Loader.dll')),
           '自测：WebView2Loader.dll 必须真的出现在解包结果里（漏掉即静默打出崩包）'
