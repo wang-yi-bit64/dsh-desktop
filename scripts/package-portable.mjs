@@ -1030,26 +1030,17 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
     try {
       const isZip = ext === '.zip'
       if (isZip) {
-        const expand = spawnSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-          ],
-          {
-            env: {
-              ...process.env,
-              DSH_PORTABLE_ARCHIVE: archive,
-              DSH_PORTABLE_DEST: verifyDir
-            },
-            stdio: 'ignore'
-          }
-        )
+        // 走与 `--verify-download` 同一个纯函数：此前这里**另抄了一份**
+        // `Expand-Archive`，于是 2026-12 镜像上「打包期回读」空解包、而另一条路
+        // 已改 bsdtar —— 同一事实两个产地，修一处另一处照旧红（CI #34）。
+        const spec = zipExtractCommand({ archive, destDir: verifyDir })
+        const expand = spawnSync(spec.command, spec.args, {
+          ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+          stdio: 'ignore'
+        })
         if (expand.error || expand.status !== 0) {
           throw new Error(
-            `Expand-Archive 回读失败（退出码 ${expand.status ?? 'n/a'}${
+            `解包回读失败（${spec.command} 退出码 ${expand.status ?? 'n/a'}${
               expand.error ? `，${expand.error.message}` : ''
             }）`
           )
@@ -1282,19 +1273,11 @@ export function selfTest() {
       // 解包后必须能看到它。
       const probeDir = mkdtempSync(join(tmpdir(), 'dsh-portable-sidecar-'))
       try {
-        spawnSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-          ],
-          {
-            env: { ...process.env, DSH_PORTABLE_ARCHIVE: result.archive, DSH_PORTABLE_DEST: probeDir },
-            stdio: 'ignore'
-          }
-        )
+        const spec = zipExtractCommand({ archive: result.archive, destDir: probeDir })
+        spawnSync(spec.command, spec.args, {
+          ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+          stdio: 'ignore'
+        })
         check(
           existsSync(join(probeDir, 'WebView2Loader.dll')),
           '自测：WebView2Loader.dll 必须真的出现在解包结果里（漏掉即静默打出崩包）'
@@ -1603,19 +1586,11 @@ export function selfTest() {
     writeFileSync(tamperedArchive, tamperedBytes)
     const verifyDir2 = mkdtempSync(join(tmpdir(), 'dsh-portable-tamper-'))
     try {
-      spawnSync(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-        ],
-        {
-          env: { ...process.env, DSH_PORTABLE_ARCHIVE: tamperedArchive, DSH_PORTABLE_DEST: verifyDir2 },
-          stdio: 'ignore'
-        }
-      )
+      const spec = zipExtractCommand({ archive: tamperedArchive, destDir: verifyDir2 })
+      spawnSync(spec.command, spec.args, {
+        ...(spec.env ? { env: { ...process.env, ...spec.env } } : {}),
+        stdio: 'ignore'
+      })
       const exeInTampered = readdirSync(verifyDir2).find((f) => f.toLowerCase().endsWith('.exe'))
       if (exeInTampered) {
         writeFileSync(join(verifyDir2, exeInTampered), Buffer.alloc(0))
