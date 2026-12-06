@@ -95,9 +95,9 @@ const vendorDir = join(projectRoot, 'vendor')
 // ---------------------------------------------------------------------------
 // 构建目标：决定内置哪个上游 DSH 版本、用哪一套补丁与 vendored 覆盖包。
 // 双通道（next / alpha）并存，见 [`dsh-targets.mjs`](./dsh-targets.mjs)。
-//   next  → DSH 0.2.2-rc.3   （默认；桌面后缀 rc。2026-11-14 从 0.2.2-rc.1 推进，
+//   next  → DSH 0.2.2-rc.5   （默认；桌面后缀 rc。2026-12-06 从 0.2.2-rc.3 推进，
 //                               与上游 `next` dist-tag 实测一致）
-//   alpha → DSH 0.2.2-alpha.3 （桌面后缀 alpha；2026-11-08 从 0.2.1-alpha.5 推进，
+//   alpha → DSH 0.2.3-alpha.4 （桌面后缀 alpha；2026-12-06 从 0.2.2-alpha.3 跨 minor 推进，
 //                               与上游 `alpha` dist-tag 实测一致）
 // ⚠️ 上面两行的版本号是**现状声明**，由 `verify:plan-facts` 的 C1 直接比对
 //    `dsh-targets.mjs`（2026-10-08 起纳入；此前靠人工同步，已漂移过一次）。
@@ -115,7 +115,7 @@ const vendoredDir = packagesDirFor(dshTarget)
 const staging = join(projectRoot, 'harness-deps', dshTarget)
 const resources = join(projectRoot, 'src-tauri', 'resources')
 
-const NODE_VERSION = '24.9.0'
+const NODE_VERSION = '24.23.0'
 const PNPM_VERSION = '10.34.5'
 
 // 任务 0.3：连续两次运行，第二次必须因「输入未变」而跳过（lockfile hash

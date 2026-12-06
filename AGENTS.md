@@ -220,8 +220,8 @@
 
 | 目标 | 上游线（`upstreamDistTag`） | 固定的 DSH | 补丁 / vendored | 桌面后缀（`publishChannel`） | 对应的桌面版本形态 |
 |------|--------|-----------|----------------|------------------|------------------|
-| `next`（默认） | npm `next` dist-tag | `0.2.2-rc.3` | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
-| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.2.2-alpha.3` | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+| `next`（默认） | npm `next` dist-tag | `0.2.2-rc.5` | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
+| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.2.3-alpha.4` | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
 
 > 🔴 **桌面版本号 = 合成号**（[ADR-061](docs/adr/061-synthetic-version-model.md)），**不是上游版本号的副本**：
 > `<上游精确版本>.<n>[+<w>]`——前三段与上游自己那段预发布标识原样照抄，`<n>` 是本仓序号。
@@ -259,6 +259,20 @@
 > （`dsh` 主包按新家族版本串重生成、`ui-sidebar` 行号重算），**0 退役、0 语义重做**。
 > 真实组装 12/12 applied、L1 烟雾 5/5。逐条裁定见 [`patches/LAYERS.md`](patches/LAYERS.md)
 > 的 2026-10-29 记录。
+
+> ✅ **2026-12-06 双线推进：`next` → `0.2.2-rc.5`、`alpha` 跨 minor → `0.2.3-alpha.4`**
+> （rc.4 修模型异常响应处理与桌面端 LiveShare 创建；rc.5 让 DeepSeek 模型使用服务端搜索；
+> alpha.4 新增实验性 Environment（SSH 远端沙箱执行）与会话续跑插件，并改善启动 / 会话加载 /
+> 页面交互速度）。两条线**同时**前移，12 个补丁各自 **0 退役**：next 线 10 个三路合并
+> 自动干净、2 处人工裁定（`dsh` 主包依赖串、`ui-sidebar` 锚点在 minified 新产物上重建）；
+> alpha 线的 `client-ui-*` 与 `typert-registry` 浏览器产物**也改为 minified**，5 个宿主文件
+> 逐锚点重建，`llm-deepseek` 的 `providerError` 随上游搬移后在新位置重放，`llm-pi-ai` 采
+> `statusSource` 形态并按终版顺序（quota → 401 AUTH → 403 FORBIDDEN）保留拆分。
+> 复检两线均 clean 12 / conflict 0。**同批两处供应链适配**：alpha 上游把
+> `cordis-plugin-loader` 推到 `~1.2.0-alpha.3`，补丁文件名随之前进（旧 `1.0.7-alpha.2`
+> 会把 loader 钉回过旧版本）；alpha 上游 engines 要求 `^24.22.3 || >=26.13.1`，
+> 内置 `NODE_VERSION` 由 `24.9.0` 升到 `24.23.0`（next 线 `>=24.9.0` 仍满足）。
+> 逐条裁定见 [`patches/LAYERS.md`](patches/LAYERS.md) 的 2026-12-06 记录。
 
 > ✅ **next 线于 2026-11-14 从 `0.2.2-rc.1` 推进到 `0.2.2-rc.3`**（上游 `dsh-v0.2.2-rc.3`
 > 发布于 2026-11-13；alpha 线同日不动，仍锚 `0.2.2-alpha.3`）：**上游 rc.2 起把

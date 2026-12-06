@@ -16,8 +16,8 @@
 
 | 目标 | 上游线 | 补丁目录 | vendored 覆盖包 | 对应桌面版本 |
 |---|---|---|---|---|
-| `next` | npm `next` dist-tag，**当前锚在上游 `next` 线的 `0.2.2-rc.3`**（2026-11-14 从 `0.2.2-rc.1` 推进；上游 rc.2 起 `client-ui-*` 与 `typert-registry` 的浏览器产物从 pretty-printed 改为 **minified 打包**，4 个 `ui-*` 补丁 + typert client.browser.js 按 minified 锚点重建（逐锚点断言唯一命中），其余 7 个补丁三路合并移植；`llm-pi-ai` 采上游 `statusSource` 形态并保留 403→FORBIDDEN 拆分。本轮 **0 退役**；预检 clean 4 / conflict 8，合并后复检 clean 12 / conflict 0） | `patches/next/`（条数不写死：`--list` 为准） | `packages/next/`（**已清空**，2026-09-24） | `<x.y.z>-rc.<n>[+<w>]`（**合成号**，ADR-061；`<n>` = 台账 `builds[]` 同组 max+1；具体值以 `package.json` 为准） |
-| `alpha` | npm `alpha` dist-tag（当前 `0.2.2-alpha.3`），2026-11-08 从 `0.2.1-alpha.5` 推进；上游 alpha.3 与 rc 线同代，含统一右键/键盘菜单、自动化任务宿主级管理、Git 工作树入口；本轮 **0 退役**，12 个补丁经三路合并移植、4 处冲突人工裁定——`dsh` 主包依赖串随上游、`file-upload` 接管语义映射新字段名 `agentResolution.resolver`、`deliverables` 删 `paths===null` 早退保留上游新参数表、`ui-sidebar` 锚点属性与上游 a11y 演进并存；另 `cordis-plugin-loader` 补丁按**独立版本号 `1.0.7-alpha.2`** 重做，旧文件名 `1.0.3` 会把 loader 钉回 1.0.3 与上游 `~1.0.7-alpha.2` 不符） | `patches/alpha/`（条数不写死：`--list` 为准） | `packages/alpha/`（已清空） | `<x.y.z>-alpha.<n>[+<w>]`（合成号；ADR-057 的**跨通道单调**要求继续有效——alpha 构建须排在最高 rc 构建之上，旧数值示例已作废） |
+| `next` | npm `next` dist-tag，**当前锚在上游 `next` 线的 `0.2.2-rc.5`**（2026-12-06 从 `0.2.2-rc.3` 推进；rc.4 修模型异常响应处理与桌面端 LiveShare 创建，rc.5 让 DeepSeek 模型使用服务端搜索。12 个补丁中 10 个三路合并自动干净、2 处人工裁定——`dsh` 主包依赖串取上游并保留 3 条桌面包插入，`ui-sidebar` 的 `data-dsh-sidebar-*` 锚点在 minified 新产物上按唯一锚点重建。本轮 **0 退役**；复检 clean 12 / conflict 0） | `patches/next/`（条数不写死：`--list` 为准） | `packages/next/`（**已清空**，2026-09-24） | `<x.y.z>-rc.<n>[+<w>]`（**合成号**，ADR-061；`<n>` = 台账 `builds[]` 同组 max+1；具体值以 `package.json` 为准） |
+| `alpha` | npm `alpha` dist-tag（当前 `0.2.3-alpha.4`），2026-12-06 从 `0.2.2-alpha.3` **跨 minor** 推进；alpha.4 新增实验性 Environment（SSH 远端沙箱执行）与会话续跑插件，并改善启动/会话加载/页面交互速度。上游 alpha.4 的 `client-ui-*` 与 `typert-registry` 浏览器产物**也改为 minified** ⇒ 5 个宿主文件逐锚点重建、`llm-deepseek` 的 `providerError` 随上游搬移在新位置重放、`llm-pi-ai` 采 `statusSource` 并按终版顺序保留 403→FORBIDDEN；`cordis-plugin-loader` 补丁随上游范围前进到 **`1.2.0-alpha.3`**（旧 `1.0.7-alpha.2` 会把 loader 钉回过旧版本），内置 `NODE_VERSION` 同批升到 `24.23.0`（上游 engines `^24.22.3`）。本轮 **0 退役**；复检 clean 12 / conflict 0） | `patches/alpha/`（条数不写死：`--list` 为准） | `packages/alpha/`（已清空） | `<x.y.z>-alpha.<n>[+<w>]`（合成号；ADR-057 的**跨通道单调**要求继续有效——alpha 构建须排在最高 rc 构建之上，旧数值示例已作废） |
 
 构建时用 `npm run prepare:harness -- --dsh-target=<name>` 选一条；发布时由 **tag 的预发布
 通道名**自动推导（`release.yml` 的 preflight 调 `scripts/dsh-targets.mjs --channel-of`）。
@@ -758,6 +758,80 @@ PR 共 **11 条 actionable**（#22×4 / #26×3 / #29×1 / #30×3），全部逐�
 写入后又回滚到同字节状态」的漏检窗口。
 
 ---
+
+### 双线（2026-12-06）：next → 0.2.2-rc.5、alpha → 0.2.3-alpha.4（**两条线各 12 → 12，0 退役**）
+
+两线**同批**前移。上游 Release：`dsh-v0.2.2-rc.4`（模型异常响应处理、桌面端 LiveShare 创建）、
+`dsh-v0.2.2-rc.5`（DeepSeek 模型使用服务端搜索）；`dsh-v0.2.3-alpha.4`（实验性 Environment
+SSH 远端沙箱、会话续跑插件、工作区「归档所有会话」、启动/会话加载/页面交互提速）。
+
+**预检基线**：next `clean 10 / conflict 2`；alpha **跨 minor** `clean 3 / conflict 9`（其中 2 个
+functional：`dsh` / `dsh-client-modules`）。迁移仍统一走
+[`merge-migrate-patches.mjs`](../scripts/merge-migrate-patches.mjs)（`merge` → 人工裁定 →
+`regen --write`），纯净树与取证目录在仓外（`/tmp/dsh-migrate-{next,alpha}`）。
+
+**next 线的 2 处人工裁定**：
+
+| 补丁 | 冲突性质 | 裁定 |
+|---|---|---|
+| `dsh`（`package.json`） | 上游整段依赖串随 rc.5 重写，与顶部 3 条桌面包插入冲突（三路合并实际自动消解，仍按意图重建以确认） | 取上游整套依赖 + **只保留** `dsh-desktop-client-ui` / `-hmr-fallback` / `-market-installer` 三条插入 |
+| `ui-sidebar`（`lib/client.js`） | minified 产物整行冲突（rc.3 与 rc.5 无公共行） | 在 rc.5 纯净文件上按**唯一锚点**重建 3 处：`data-dsh-sidebar-root` + `-wide`、`data-dsh-sidebar-settings`、padding 退役说明注释；`padding-top:32px` 实装计数 0 |
+
+其余 10 个补丁三路合并自动干净（`dsh-client-modules` / `ui-chat` / `ui-trajectory` 的预检
+conflict 属内容搜索与行号窗口的差异，合并后 0 冲突）。
+
+**alpha 线的主结构变化：上游 alpha.4 的浏览器产物也改为 minified**（与 rc 线 rc.2 同形）。
+5 个宿主文件按唯一锚点重建：
+
+| 补丁 | minified 上的落点 | 语义对齐 |
+|---|---|---|
+| `ui-chat` | `FORBIDDEN` 分支插在 `QUOTA` **之前**；8 个语言字典（zh/en/ja/es/fr/de/ru/pt）的 `message.failure.quota` 后各插 `forbidden` 条目 | 同时把 2026-11-15 rc 线的「补齐 6 语言」修正带到 alpha 线，消除两线文案分叉 |
+| `ui-deliverables` | 插入 `localPathReference`（含位置后缀剥离）；`matches` 过滤先剥 `:12` / `#L12C3` 后缀再匹配；`matches.size===0` 才回退；删除 `paths===null` 早退 | 采用 rc 线终版语义（含 CodeRabbit 的位置后缀修正），保留 alpha 既有 `let path` + `if` 块写法 |
+| `ui-sidebar` | `reactive` 根 div 与 `settingsArea` div 两个锚点；上游已无 `pluginCss` style tag，padding 说明注释随该代码块自然消失 | **只留锚点属性**——注入脚本的唯一依赖 |
+| `ui-trajectory` | zh/en 字典 `details.failure.auth` 后插 `quota` / `forbidden`；`requestErrorMessage` 的 `AUTH` 后插两条分支 | 与旧补丁同意图 |
+| `typert-registry`（`client.browser.js`） | 3 处 `throw new Error(…already…)` → `ctx.logger?.warn(…taking over during replay)` | 与 `client.node.js` / `index.js` 的同语义 hunk 对齐；minified 里 `v8 ignore` 注释类 hunk 天然消失 |
+
+**两个 pretty-printed 宿主的真冲突**：
+
+| 补丁 | 冲突性质 | 裁定 |
+|---|---|---|
+| `llm-deepseek`（`lib/index.js`） | 上游把 `providerError` / `DeepSeekFilesError` 所在区段**搬家**，三路合并把旧位置的整块判成删除（theirs 为空） | 丢弃搬移残留，在**新位置**重放两处语义：构造函数保留上游 `headers` + `retryAfterMs`，`401→AUTH`、`403→FORBIDDEN`；`providerError` 同样拆分 `401` / `403|permission_error`，quota 检查仍在其后 |
+| `llm-pi-ai`（`lib/index.js`） | 上游把 `classifyPiAiError` 改为 `statusSource` 形态（新增 `status` / `rawStopReason` 形参） | 采上游形态与 `statusSource` 纪律，按 **2026-11-15 终版顺序**：`quota → 401 AUTH → 403 FORBIDDEN → 429…`；401 不落 FORBIDDEN、quota 优先于鉴权 |
+
+**供应链同批两处适配（非补丁文件本身，但同属推进的正确性）**：
+
+1. **`cordis-plugin-loader` 补丁按 `1.2.0-alpha.3` 重做并改名**：alpha 上游把 loader 范围推到
+   `~1.2.0-alpha.3`（cordis `~4.2.0-alpha.3`）。预检对独立版本号的包是**自洽的**（期望值来自
+   文件名自身），`1.0.7-alpha.2` 会报 clean——但 `prepare-harness.mjs` 由文件名推导 `overrides`，
+   它会真的把 loader 装回旧版。处理与 2026-11-07/11-08 同形：拉取 `1.2.0-alpha.3` 纯净源码，
+   在新的 `composeError` 结构上重放两半意图——失效 `file://` 入口 URL 修成裸包名（B4 前半），
+   以及 **只在 `createResolve` 返回 undefined 时**走 `createRequire` 兜底（11-15 终版，**不再**
+   用 try/catch 包住整个 `import`，否则插件顶层异常会被吞、半执行模块经 require 入口二次执行）。
+2. **内置 `NODE_VERSION` `24.9.0` → `24.23.0`**：`dsh@0.2.3-alpha.4` 的 engines 是
+   `^24.22.3 || >=26.13.1`，旧的 24.9.0 在 `npm ci` 阶段即报 EBADENGINE。next 线的
+   `>=24.9.0` 仍满足；`PNPM_VERSION` 不动。lockfile 已按新 Node 原子重生成。
+
+**台账推进的工具缺口（如实登记）**：两条线的锚点**同时**移动时，`--advance-key` 的单目标
+入口会在写盘前的全局判据处拒绝——它先校验「**所有**在役目标的锚点在台账里都有键」，而另一条
+线的键此刻也还没建（`checkIndexAgainstTargets` 对两个目标各报一条）。本次用同一份导出的纯
+函数 `advanceLedgerKeys()` + `checkLedger()` / `checkIndexAgainstTargets()` 在**一次进程内**
+为两条线建键（旧键置 dormant、builds 原样保留、新键 active + 空 builds），再落盘复核。
+**这不是推荐路径**，是双线同批推进的工具边界；后续若再出现同批推进，`--advance-key` 应支持
+多目标或先提供「预建键」的批量入口。
+
+**验证**：
+
+| 判据 | 结果 |
+|---|---|
+| 预检（合并后复检） | next `clean 12 / conflict 0`；alpha `clean 12 / conflict 0` |
+| 补丁后语法自检（`node --check`） | 两棵合并树的全部 `.js` 通过 |
+| lockfile | `harness-locks/{next,alpha}` 已按新锚点 + Node 24.23.0 重生成 |
+| 真实组装（唯一能证明补丁落盘） | **next**：MANIFEST `target=next`、`dsh=0.2.2-rc.5`、`node=24.23.0`、`patchFilesPresent=12`、**12/12 applied**（0 failed / 0 skipped）；**alpha**：`target=alpha`、`dsh=0.2.3-alpha.4`、`node=24.23.0`、**12/12 applied** |
+| 语义抽查（组装后 staging 树逐字 grep） | next：chat `message.failure.forbidden` ×9、sidebar 锚点 4 处且 `padding-top:32px` **0**、typert `taking over during replay` ×3、deepseek `FORBIDDEN` ×2、loader B4 warn ×1；alpha：chat ×9、deliverables `localPathReference` ×2 且位置后缀正则 ×2、sidebar 锚点 ×3、typert ×3（browser 与 node 各 3）、deepseek ×2、pi-ai 顺序 `quota → 401 AUTH → 403 FORBIDDEN`、loader B4 ×1 |
+| 启动黑盒（本机替代 L1） | 两线各用**内置 Node 24.23.0** + 真实 `harness-node-entry.mjs` + `dsh/lib/bin.js web --patch dsh-desktop.patch.yml` 在新 `DSH_HOME` 下启动：next `phase ready 19.4s`、alpha `phase ready 14.8s`（原文 `phase ready 14803.9ms`），均打印 `dsh web: http://127.0.0.1:…/?token=…`，HTTP 303，`dsh-plugin-fault` / `did not activate` / `SyntaxError` 计数 **0**；退出后无残留进程 |
+| 门禁 | 23 个可离线门禁全绿（claims / plan-facts / doc-facts / github-config / version / release-ledger / version-policy / ipc-surface / error-code-parity / install-mode / shell-pages / harness-inject / harness-entry / profile-names / fault-patterns / unwrap-hygiene / patches / patch-applicability / cargo-lock-scope / dsh-host-headless / release-workflow / release-assets / gates）；`drift` 两线均「未落后」 |
+| 体积 | 本机最后一次组装（alpha）资源树 **719 MB**；最大子项 `@deepseek-ai/libreoffice-kit-linux-x64-glibc` **244 MB**（该大件自 alpha.2 起就在树内，非本轮新增）。本机无体积基线（`.workbuddy/size-baseline.json` 不存在），不做增量判定 |
+| ⚠️ 本机未跑 `smoke:headless`（正式 L1） | 宿主机**没有 Rust 工具链**（`cargo: 未找到命令`），无法构建 `dsh-host-cli`，而 `smoke-launch.mjs` 以该二进制为入口。上表「启动黑盒」用同一入口脚本与同一组启动参数替代，**不能**替代正式 L1 的孤儿/退出码/超时断言——发布前须在 CI 上跑 `smoke:headless`（或三平台 `smoke.yml`）。另：alpha 组装期 `npm ci` 报了 `EBADENGINE`（本机工具 Node 24.19.0 < 上游 `^24.22.3`），**运行时用的是内置 24.23.0**，故不影响产物；CI 的 `.nvmrc` 已同步到 24.23.0 |
 
 ### next 线（0.2.0-rc.2）与 alpha 线（0.1.7-alpha.2）的移植裁定（2026-09-30）
 
