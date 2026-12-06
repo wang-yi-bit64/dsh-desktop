@@ -967,9 +967,7 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
       'powershell',
       [
         '-NoProfile', '-NonInteractive', '-Command',
-        // 同 package-cli：显式枚举子项 FullName，避免「条目根是子项还是父目录」
-        // 随 PowerShell 版本漂移（见 win32-packaging.md 的分隔符先例）。
-        `$items = @(Get-ChildItem -LiteralPath '${psSrc}' -Force | ForEach-Object { $_.FullName }); if ($items.Count -eq 0) { throw 'staging is empty' }; Compress-Archive -Path $items -DestinationPath '${psDst}' -Force`
+        `Compress-Archive -Path (Join-Path '${psSrc}' '*') -DestinationPath '${psDst}' -Force`
       ],
       { stdio: 'ignore' }
     )

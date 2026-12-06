@@ -466,13 +466,7 @@ function createArchive({ stageDir, archivePath, triple }) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        // 显式枚举 staging 的子项，而不是 `-Path <dir>\*`：通配展开时「条目的根是
-        // 子项还是父目录」由 PowerShell 版本 / 镜像决定（同 `Compress-Archive` 在
-        // 5.1 与 7.x 上写反斜杠 / 正斜杠的先例）。显式 FullName 让条目根恒为
-        // staging 的子项，避免解包后多一层临时目录名。
-        "$items = @(Get-ChildItem -LiteralPath $env:DSH_CLI_STAGE -Force | ForEach-Object { $_.FullName }); " +
-          "if ($items.Count -eq 0) { throw 'staging is empty: ' + $env:DSH_CLI_STAGE }; " +
-          "Compress-Archive -Path $items -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
+        "Compress-Archive -Path (Join-Path $env:DSH_CLI_STAGE '*') -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
       ],
       { env: { ...process.env, DSH_CLI_STAGE: stageDir, DSH_CLI_ARCHIVE: archivePath } }
     )
