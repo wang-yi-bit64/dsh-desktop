@@ -325,9 +325,12 @@ export function archiveExtension(triple) {
  * 之前每一次 Release 都更早地死在 portable job（签名密钥缺失）上，
  * `cli-publish` 根本没执行过——典型的「被上游失败掩盖的下游缺陷」。
  *
- * 选择：Windows 用系统自带的 PowerShell（不依赖 PATH 里有 `unzip`）；
+ * 选择：Windows 用**系统自带的 bsdtar**（`%SystemRoot%\System32\tar.exe`，Windows 10+；
+ * 按内容识别 zip，不依赖 PATH 里的 GNU tar，也不受 PowerShell 版本影响）；
  * 其余平台用 `unzip`（ubuntu / macOS 基础镜像都自带）。
- * **不能**用 `tar`：GNU tar 读不了 zip，而 `cli-publish` 的 runner 正是 GNU tar。
+ * **不能**用裸 `tar`：PATH 上可能是 GNU tar，它读不了 zip。
+ * 也**不要**回到 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对合法归档
+ * 返回退出码 0 却一个文件都不解（CI #34 实测，条目名正确、解包目录为空）。
  *
  * 判据做成**纯函数**（平台是入参）是为了能被自测钉住：两个分支都必须逐字对得上，
  * 否则下一次「换个平台跑就红」还是只能等真发布才发现。
@@ -337,16 +340,12 @@ export function archiveExtension(triple) {
  */
 export function zipExtractCommand({ archive, destDir, platform = process.platform }) {
   if (platform === 'win32') {
+    // 不用 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对合法归档返回退出码 0
+    // 却解不出任何文件（CI #34 实测）。系统自带的 bsdtar（Windows 10+）按内容识别 zip，
+    // 行为不随 PowerShell 版本漂移；路径走参数而不是拼进 -Command 字符串，也少一层转义。
     return {
-      command: 'powershell',
-      args: [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -Path $env:DSH_PORTABLE_ARCHIVE -DestinationPath $env:DSH_PORTABLE_DEST -Force'
-      ],
-      // 值走 env 而不是拼进命令行：路径里出现引号/空格时拼串会静默改语义。
-      env: { DSH_PORTABLE_ARCHIVE: archive, DSH_PORTABLE_DEST: destDir }
+      command: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'),
+      args: ['-xf', archive, '-C', destDir]
     }
   }
   return { command: 'unzip', args: ['-o', '-q', archive, '-d', destDir] }
@@ -1186,15 +1185,15 @@ export function selfTest() {
   //     无条件 spawn `powershell` 会让核验必然失败（见 zipExtractCommand 说明）。
   //     判据是纯函数，因此这里能钉住两个分支，而不必等真发布换平台才暴露。
   const zipOnWindows = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform: 'win32' })
-  check(zipOnWindows.command === 'powershell', 'Windows 上解 zip 必须用系统自带 PowerShell')
   check(
-    zipOnWindows.args.some((a) => a.includes('Expand-Archive')),
-    'Windows 上的解包动作必须是 Expand-Archive'
+    zipOnWindows.command.endsWith('tar.exe'),
+    'Windows 上解 zip 必须用系统自带 bsdtar（不要用 Expand-Archive：2026-12 镜像上解出空目录）'
   )
   check(
-    zipOnWindows.env?.DSH_PORTABLE_ARCHIVE === 'a.zip' && zipOnWindows.env?.DSH_PORTABLE_DEST === 'd',
-    'Windows 分支必须用 env 传路径（拼进命令行会在路径含引号时静默改语义）'
+    zipOnWindows.args[0] === '-xf' && zipOnWindows.args.includes('a.zip') && zipOnWindows.args.includes('-C'),
+    'Windows 上的解包动作必须是 bsdtar -xf'
   )
+  check(zipOnWindows.env === undefined, 'Windows 分支走参数传路径，不再拼 -Command / env')
   for (const platform of ['linux', 'darwin']) {
     const spec = zipExtractCommand({ archive: 'a.zip', destDir: 'd', platform })
     check(spec.command === 'unzip', `${platform} 上解 zip 必须用 unzip（那里没有 powershell）`)

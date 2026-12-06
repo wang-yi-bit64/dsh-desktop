@@ -484,16 +484,20 @@ function createArchive({ stageDir, archivePath, triple }) {
 /** 解归档（只用于回读校验，不对外提供「解包安装」的语义）。同上：`-f` 只给相对名。 */
 function extractArchive({ archivePath, destDir, triple }) {
   if (archiveExtension(triple) === '.zip') {
-    run(
-      'powershell',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -Path $env:DSH_CLI_ARCHIVE -DestinationPath $env:DSH_CLI_DEST -Force'
-      ],
-      { env: { ...process.env, DSH_CLI_ARCHIVE: archivePath, DSH_CLI_DEST: destDir } }
-    )
+    // 不用 `Expand-Archive`：2026-12 的 windows-latest 镜像上它对**合法且条目正确**
+    // 的归档返回退出码 0 却解不出任何文件（CI #34 实测：条目为 dsh-host-cli.exe /
+    // LICENSE / README.txt，解包目录为空）。改用系统自带的 bsdtar（Windows 10+ 的
+    // `%SystemRoot%\System32\tar.exe`）——它按内容识别 zip，行为不随 PowerShell 版本漂移。
+    const tarExe =
+      process.platform === 'win32'
+        ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+        : null
+    if (tarExe === null) {
+      // 非 Windows 上打出 Windows 产物只发生在本地演练：用 unzip（GNU tar 读不了 zip）。
+      run('unzip', ['-o', '-q', archivePath, '-d', destDir])
+    } else {
+      run(tarExe, ['-xf', archivePath, '-C', destDir])
+    }
     return
   }
   run('tar', ['-xzf', basename(archivePath), '-C', destDir], { cwd: dirname(archivePath) })
