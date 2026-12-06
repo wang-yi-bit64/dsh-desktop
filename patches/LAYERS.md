@@ -795,7 +795,7 @@ conflict 属内容搜索与行号窗口的差异，合并后 0 冲突）。
 
 | 补丁 | 冲突性质 | 裁定 |
 |---|---|---|
-| `llm-deepseek`（`lib/index.js`） | 上游把 `providerError` / `DeepSeekFilesError` 所在区段**搬家**，三路合并把旧位置的整块判成删除（theirs 为空） | 丢弃搬移残留，在**新位置**重放两处语义：构造函数保留上游 `headers` + `retryAfterMs`，`401→AUTH`、`403→FORBIDDEN`；`providerError` 同样拆分 `401` / `403|permission_error`，quota 检查仍在其后 |
+| `llm-deepseek`（`lib/index.js`） | 上游把 `providerError` / `DeepSeekFilesError` 所在区段**搬家**，三路合并把旧位置的整块判成删除（theirs 为空） | 丢弃搬移残留，在**新位置**重放两处语义：构造函数保留上游 `headers` + `retryAfterMs`，`401→AUTH`、`403→FORBIDDEN`；`providerError` 同样拆分 `401` / `403\|permission_error`，quota 检查仍在其后 |
 | `llm-pi-ai`（`lib/index.js`） | 上游把 `classifyPiAiError` 改为 `statusSource` 形态（新增 `status` / `rawStopReason` 形参） | 采上游形态与 `statusSource` 纪律，按 **2026-11-15 终版顺序**：`quota → 401 AUTH → 403 FORBIDDEN → 429…`；401 不落 FORBIDDEN、quota 优先于鉴权 |
 
 **供应链同批两处适配（非补丁文件本身，但同属推进的正确性）**：
@@ -810,6 +810,23 @@ conflict 属内容搜索与行号窗口的差异，合并后 0 冲突）。
 2. **内置 `NODE_VERSION` `24.9.0` → `24.23.0`**：`dsh@0.2.3-alpha.4` 的 engines 是
    `^24.22.3 || >=26.13.1`，旧的 24.9.0 在 `npm ci` 阶段即报 EBADENGINE。next 线的
    `>=24.9.0` 仍满足；`PNPM_VERSION` 不动。lockfile 已按新 Node 原子重生成。
+
+**评审驱动的二次修正（PR #34，2026-12-06 同日，qodo / CodeRabbit / PR-Agent 共 7 条 + 1 条同类）**：
+首轮提交后逐条核实，**全部成立并当场修**（无「记录不修」项）：
+
+| 文件 | finding | 处理 |
+|---|---|---|
+| `cordis-plugin-loader`（Major ×2） | ① `!resolve` 分支把 require 入口放在裸 `import(name)` 之前，改变了既有加载顺序；② 有 resolver 时 `resolve(name)` 失败直接抛出，丢了「只有 `require` 条件导出」包的救援 | `!resolve` 分支恢复**裸 import 第一路径**，仅当错误码属解析失败（`ERR_MODULE_NOT_FOUND` / `MODULE_NOT_FOUND` / `ERR_UNSUPPORTED_DIR_IMPORT`）才回退 `createRequire`；resolver 分支在 `resolve(name)` 抛错时同样救援——两处都**只把 `req.resolve` 放进 try**，`import` 在 try 外 ⇒ 插件顶层异常不被吞、半执行模块不经另一入口二次执行。hunk 头重算为 `@@ -579,8 +607,57 @@` |
+| `cordis-plugin-loader`（同类，未报） | 失效 `file://` 修复的 warn 写成 `ctx.logger?.warn?.`，logger 缺失时静默 | 改 `ctx.logger.warn`（同文件上游另有 4 处非可选调用，logger 必然存在） |
+| `typert-registry`（两侧同文，中） | `ctx.logger?.warn(...)` 在 logger 缺失时把重复注册变成**完全静默**的接管，违反 §7.1 规则 3 | 9 处改 `ctx.logger.warn(...)`（三个 lib 文件各 3 处；上游同文件另有 6 处非可选调用） |
+| `ui-deliverables`（Minor） | 先剥位置后缀再匹配 ⇒ 同时交付 `notes` 与 `notes#L10` 时会打开**错的文件** | 先做**精确匹配**（原值 / basename），有命中即用；否则再剥后缀（同一行改写，hunk 头不变） |
+| `scripts/package-portable.mjs`（Minor） | Windows 自测只断言 `endsWith('tar.exe')` / `includes('-C')`：裸 `tar.exe`（PATH 可能命中 GNU tar）或删掉目标目录仍会绿 | 断言改为 `/System32[\\/]tar\.exe$/` + 完整参数（`['-xf','a.zip','-C','d']`） |
+| `scripts/package-portable.mjs`（Minor） | sidecar 探针 `stdio: 'ignore'` 且不读 `status`：解包失败会被误报成「包里缺 DLL」 | 断言解包成功，失败信息带退出码 / stderr（同 `verifyDownloaded` 形态） |
+| `scripts/package-cli.mjs` + 新增 `scripts/zip-entries.mjs`（Low） | CLI 的诊断读取器与便携打包器的中央目录解析是两份手写实现，无任何联动 | 抽到 `scripts/zip-entries.mjs`（只依赖 `node:fs`），两边共用；`package-portable.mjs` re-export 保持导出面 |
+| `patches/LAYERS.md`（Minor） | 2026-11-15 表格里的 `403|permission_error` 未转义，GitHub 渲染把三列拆成四格 | 改为 `403\|permission_error` |
+
+`package-cli` 自测 39 项通过；`package-portable` 的 zip 侧断言在 Windows CI 的
+`portable-package:self-test` 里跑（本机 Linux 无法打包便携版，属已知边界）。
 
 **台账推进的工具缺口（如实登记）**：两条线的锚点**同时**移动时，`--advance-key` 的单目标
 入口会在写盘前的全局判据处拒绝——它先校验「**所有**在役目标的锚点在台账里都有键」，而另一条

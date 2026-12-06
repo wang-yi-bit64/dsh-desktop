@@ -27,7 +27,7 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +							exists = existsSync(fileURLToPath(name));
 +						} catch {}
 +						if (!exists) {
-+							this.ctx.logger?.warn?.(`loader: ${name} does not exist; resolving the owning package ${bare} instead`);
++							this.ctx.logger.warn(`loader: ${name} does not exist; resolving the owning package ${bare} instead`);
 +							name = bare;
 +						}
 +					}
@@ -36,28 +36,40 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
  			if (this.ctx.loader.internal) {
  				parent = this.ctx.baseUrl;
  				return await this.ctx.loader.internal.import(name, parent, {});
-@@ -579,8 +607,28 @@ var EntryTree = class EntryTree {
+@@ -579,8 +607,57 @@ var EntryTree = class EntryTree {
  				));
  			} else {
  				const resolve = await createResolve(this.ctx.baseUrl);
 +				if (!resolve) {
 +					// `createResolve` returns undefined when no `package.json` scope is
 +					// reachable from baseUrl, or when `<scope>/.cordis` cannot be
-+					// written — it then degrades to a bare `import(name)`, which cannot
-+					// see a package that only declares a CJS `main`. Rescue that shape —
-+					// and only that shape — via the require-based resolver: a top-level
-+					// exception thrown by the plugin itself must propagate unmasked (a
-+					// try/catch around the whole import would re-run a half-executed
-+					// module through the require entry, whose conditional exports may
-+					// differ from the import entry).
-+					if (this.ctx.baseUrl) {
-+						try {
-+							const { createRequire } = await import("node:module");
-+							const { pathToFileURL } = await import("node:url");
-+							const req = createRequire(new URL("package.json", this.ctx.baseUrl).href);
-+							return await import(pathToFileURL(req.resolve(name)).href);
-+						} catch {}
++					// written. Keep upstream's order — a bare `import(name)` first —
++					// and fall back to the require-based resolver only when that import
++					// fails to *resolve* the specifier: an exception thrown while the
++					// module evaluates must propagate unmasked, and must not re-run the
++					// module through an entry whose conditional exports may differ.
++					try {
++						return await import(name);
++					} catch (error) {
++						const resolutionFailure = error !== null && typeof error === "object" && (
++							error.code === "ERR_MODULE_NOT_FOUND" ||
++							error.code === "MODULE_NOT_FOUND" ||
++							error.code === "ERR_UNSUPPORTED_DIR_IMPORT"
++						);
++						if (!resolutionFailure || !this.ctx.baseUrl) throw error;
 +					}
++					let rescued;
++					try {
++						const { createRequire } = await import("node:module");
++						const req = createRequire(new URL("package.json", this.ctx.baseUrl).href);
++						rescued = req.resolve(name);
++					} catch {}
++					if (rescued !== undefined) {
++						const { pathToFileURL } = await import("node:url");
++						return await import(pathToFileURL(rescued).href);
++					}
++					// No require entry either: re-attempt the bare import so the caller
++					// sees the original resolution error, not a synthetic one.
 +					return await import(name);
 +				}
  				let url = name;
@@ -65,4 +77,21 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +				try {
  					url = resolve(name);
  				} catch (error) {
++					// `resolve` is built on `import.meta.resolve`, which honours the
++					// `import` condition only; a package that declares just a `require`
++					// entry throws here before any code runs. Rescue that shape — and
++					// only that shape — via the require-based resolver. If the rescue
++					// also fails, the original resolution error is rethrown below.
++					if (this.ctx.baseUrl) {
++						let rescued;
++						try {
++							const { createRequire } = await import("node:module");
++							const req = createRequire(new URL("package.json", this.ctx.baseUrl).href);
++							rescued = req.resolve(name);
++						} catch {}
++						if (rescued !== undefined) {
++							const { pathToFileURL } = await import("node:url");
++							return await import(pathToFileURL(rescued).href);
++						}
++					}
  					unresolved = error;
