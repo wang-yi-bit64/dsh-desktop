@@ -967,7 +967,9 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
       'powershell',
       [
         '-NoProfile', '-NonInteractive', '-Command',
-        `Compress-Archive -Path (Join-Path '${psSrc}' '*') -DestinationPath '${psDst}' -Force`
+        // 同 package-cli：先 Push-Location 再用相对 Name 打包，避免目录参数把
+        // 绝对路径前缀带进条目（windows-latest 2026-12 上表现为解包后根文件缺失）。
+        `Push-Location -LiteralPath '${psSrc}'; try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); if ($items.Count -eq 0) { throw 'staging is empty' }; Compress-Archive -Path $items -DestinationPath '${psDst}' -Force } finally { Pop-Location }`
       ],
       { stdio: 'ignore' }
     )
@@ -1051,7 +1053,19 @@ export function packagePortable({ bundleDir, outDir, triple, version }) {
           stdio: 'ignore'
         })
       }
-      return inspectExtractedContents({ destDir: verifyDir, exeName: exeInfo.name, triple })
+      const problems = inspectExtractedContents({ destDir: verifyDir, exeName: exeInfo.name, triple })
+      if (problems.length > 0) {
+        // 只报「缺哪个文件」不足以定位是哪一侧坏了。把条目名与解出的相对路径
+        // 一并打出来：条目正确而解包为空 = 解包器；条目本身畸形 = 打包器。
+        console.log(
+          `[package-portable] 回读失败诊断：归档条目（最多 20）${JSON.stringify(zipEntryNames(archive).slice(0, 20))}`
+        )
+        const extracted = readdirSync(verifyDir, { recursive: true }).map(String).slice(0, 20)
+        console.log(
+          `[package-portable] 解包目录 ${verifyDir}（最多 20）：${JSON.stringify(extracted)}`
+        )
+      }
+      return problems
     } finally {
       // 同上：清理失败不得否决结论。
       removeTreeBestEffort(verifyDir)
@@ -1504,10 +1518,10 @@ export function selfTest() {
         'powershell',
         [
           '-NoProfile', '-NonInteractive', '-Command',
-          'Compress-Archive -Path $env:DSH_GATE_SRC -DestinationPath $env:DSH_GATE_DST -Force'
+          'Push-Location -LiteralPath $env:DSH_GATE_STAGE; try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); Compress-Archive -Path $items -DestinationPath $env:DSH_GATE_DST -Force } finally { Pop-Location }'
         ],
         {
-          env: { ...process.env, DSH_GATE_SRC: join(gateSrc, '*'), DSH_GATE_DST: gateArchive },
+          env: { ...process.env, DSH_GATE_STAGE: gateSrc, DSH_GATE_DST: gateArchive },
           stdio: 'ignore'
         }
       )

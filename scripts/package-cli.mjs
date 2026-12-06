@@ -466,7 +466,15 @@ function createArchive({ stageDir, archivePath, triple }) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "Compress-Archive -Path (Join-Path $env:DSH_CLI_STAGE '*') -DestinationPath $env:DSH_CLI_ARCHIVE -Force"
+        // 用**相对子项名**而不是绝对路径：Compress-Archive 对目录参数会保留传入的
+        // 绝对路径前缀（2026-12 windows-latest 上表现为解包后找不到根文件）。
+        // Push-Location 到 staging 后按 Name 打包，条目根恒为 staging 的子项，
+        // 文件与目录两种形态一致，也不依赖 PowerShell 5.1 / 7.x 的通配展开差异。
+        "Push-Location -LiteralPath $env:DSH_CLI_STAGE; " +
+          "try { $items = @(Get-ChildItem -Force | ForEach-Object { $_.Name }); " +
+          "if ($items.Count -eq 0) { throw 'staging is empty' }; " +
+          "Compress-Archive -Path $items -DestinationPath $env:DSH_CLI_ARCHIVE -Force } " +
+          'finally { Pop-Location }'
       ],
       { env: { ...process.env, DSH_CLI_STAGE: stageDir, DSH_CLI_ARCHIVE: archivePath } }
     )
