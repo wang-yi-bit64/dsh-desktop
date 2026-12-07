@@ -863,7 +863,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.4",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-contracts"
-version = "0.2.2-rc.3.1"
+version = "0.2.3-alpha.4.1"
 dependencies = [
  "regex",
  "serde",
@@ -1092,7 +1092,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-desktop"
-version = "0.2.2-rc.3.1"
+version = "0.2.3-alpha.4.1"
 dependencies = [
  "axum",
  "dsh-contracts",
@@ -1104,6 +1104,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -1120,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-host"
-version = "0.2.2-rc.3.1"
+version = "0.2.3-alpha.4.1"
 dependencies = [
  "dsh-contracts",
  "libc",
@@ -1139,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-host-cli"
-version = "0.2.2-rc.3.1"
+version = "0.2.3-alpha.4.1"
 dependencies = [
  "clap",
  "dsh-host",
@@ -3787,9 +3788,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -4120,6 +4121,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

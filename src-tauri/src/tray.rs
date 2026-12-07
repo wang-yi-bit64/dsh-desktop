@@ -243,32 +243,46 @@ pub type TrayMenuHandles = (
 ///    Linux 上它是**唯一**的唤回入口（那里没有点击事件）；
 /// 3. `Phone` 子菜单保留（配对 / 停桥要在窗口藏起来时也能用）。
 pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
-    let show = MenuItemBuilder::with_id(TRAY_SHOW_ID, "Show Window").build(app)?;
-    let status = MenuItemBuilder::with_id(TRAY_STATUS_ID, status_label_for(&HarnessPhase::Idle))
-        .enabled(false)
-        .build(app)?;
-
-    let restart =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_RESTART, "Restart Harness").build(app)?;
-    let safe_mode =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, "Restart in Safe Mode").build(app)?;
-    let view_log = MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, "View Logs…").build(app)?;
-    let export_diagnostics =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_EXPORT_DIAGNOSTICS, "Export Diagnostics…")
+    let lang = crate::i18n::of(app);
+    // id → 文案与应用菜单同一产地（i18n::item_label）：同一 id 两处必须同文案。
+    let label = |id: &str| {
+        crate::i18n::item_label(lang, id)
+            .expect("every tray MENU_ID_* must have a label in i18n::item_label")
+    };
+    let show = MenuItemBuilder::with_id(TRAY_SHOW_ID, label(TRAY_SHOW_ID)).build(app)?;
+    let status =
+        MenuItemBuilder::with_id(TRAY_STATUS_ID, status_label_for(lang, &HarnessPhase::Idle))
+            .enabled(false)
             .build(app)?;
+
+    let restart = MenuItemBuilder::with_id(MENU_ID_HARNESS_RESTART, label(MENU_ID_HARNESS_RESTART))
+        .build(app)?;
+    let safe_mode =
+        MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, label(MENU_ID_HARNESS_SAFE_MODE))
+            .build(app)?;
+    let view_log =
+        MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, label(MENU_ID_HARNESS_VIEW_LOG))
+            .build(app)?;
+    let export_diagnostics = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_EXPORT_DIAGNOSTICS,
+        label(MENU_ID_HARNESS_EXPORT_DIAGNOSTICS),
+    )
+    .build(app)?;
     let check_updates =
-        MenuItemBuilder::with_id(MENU_ID_UPDATES_CHECK, "Check for Updates…").build(app)?;
-    let feedback = MenuItemBuilder::with_id(MENU_ID_FEEDBACK_OPEN, "Send Feedback…").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_UPDATES_CHECK, label(MENU_ID_UPDATES_CHECK)).build(app)?;
+    let feedback =
+        MenuItemBuilder::with_id(MENU_ID_FEEDBACK_OPEN, label(MENU_ID_FEEDBACK_OPEN)).build(app)?;
     let mobile_pair =
-        MenuItemBuilder::with_id(MENU_ID_MOBILE_PAIR, "Phone Pairing (LAN)…").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_MOBILE_PAIR, label(MENU_ID_MOBILE_PAIR)).build(app)?;
     let mobile_stop =
-        MenuItemBuilder::with_id(MENU_ID_MOBILE_STOP, "Stop Phone Bridge").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_MOBILE_STOP, label(MENU_ID_MOBILE_STOP)).build(app)?;
     // 手机桥状态行与应用菜单的 `Phone` 子菜单用**同一个 id**（[`MOBILE_STATUS_ID`]），
     // 但这是**另一份菜单对象**：`Menu::get` 不跨菜单，所以句柄要单独持有并在
     // [`refresh_mobile_status`] 里与应用菜单那处一起刷新。
     let mobile_status = MenuItemBuilder::with_id(
         MOBILE_STATUS_ID,
         crate::mobile_bridge::status_label(
+            lang,
             &crate::mobile_bridge::MobileBridgeSnapshot::default(),
             None,
         ),
@@ -282,14 +296,15 @@ pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
         .enabled(false)
         .build(app)?;
 
-    let phone_submenu = SubmenuBuilder::with_id(app, PHONE_SUBMENU_ID, "Phone")
+    let (_, _, phone_title) = crate::i18n::submenu_titles(lang);
+    let phone_submenu = SubmenuBuilder::with_id(app, PHONE_SUBMENU_ID, phone_title)
         .item(&mobile_status)
         .separator()
         .item(&mobile_pair)
         .item(&mobile_stop)
         .build()?;
 
-    let quit = MenuItemBuilder::with_id(MENU_ID_APP_QUIT, "Quit DSH Desktop").build(app)?;
+    let quit = MenuItemBuilder::with_id(MENU_ID_APP_QUIT, label(MENU_ID_APP_QUIT)).build(app)?;
 
     let menu = MenuBuilder::new(app)
         .item(&status)
@@ -328,11 +343,7 @@ pub fn set_update_ready_status(app: &AppHandle, ready: bool) {
     let Some(handles) = app.try_state::<TrayHandles>() else {
         return;
     };
-    let label = if ready {
-        "Update: ready — restart to install"
-    } else {
-        ""
-    };
+    let label = crate::i18n::update_ready_label(crate::i18n::of(app), ready);
     if let Err(error) = handles.update_status.set_text(label) {
         log::warn!("cannot update the tray update status label: {error}");
     }
@@ -348,19 +359,24 @@ pub fn set_update_ready_status(app: &AppHandle, ready: bool) {
 /// 本身表达。托盘相反——窗口藏起来时托盘图标是唯一的外在指示，因此它必须自述相位。
 /// 两者用的是 `harness://status` 的同一个快照（见 [`listen_for_status`]），不会各有
 /// 各的说法。
-pub fn status_label_for(phase: &HarnessPhase) -> String {
-    match phase {
-        HarnessPhase::Idle => "Harness: not running".to_string(),
-        HarnessPhase::Preparing => "Harness: preparing…".to_string(),
-        HarnessPhase::Starting => "Harness: starting…".to_string(),
-        HarnessPhase::ReadyChecking => "Harness: probing…".to_string(),
-        HarnessPhase::Ready { .. } => "Harness: ready".to_string(),
+pub fn status_label_for(lang: crate::i18n::Lang, phase: &HarnessPhase) -> String {
+    use crate::i18n::Lang;
+    let text = match phase {
+        HarnessPhase::Idle => lang.pick("未运行", "not running"),
+        HarnessPhase::Preparing => lang.pick("准备中…", "preparing…"),
+        HarnessPhase::Starting => lang.pick("启动中…", "starting…"),
+        HarnessPhase::ReadyChecking => lang.pick("探测中…", "probing…"),
+        HarnessPhase::Ready { .. } => lang.pick("已就绪", "ready"),
         HarnessPhase::Failed { plugin_fault, .. } if *plugin_fault => {
-            "Harness: failed (plugin fault)".to_string()
+            lang.pick("失败（插件故障）", "failed (plugin fault)")
         }
-        HarnessPhase::Failed { .. } => "Harness: failed".to_string(),
-        HarnessPhase::Stopping => "Harness: stopping…".to_string(),
-        HarnessPhase::Stopped => "Harness: stopped".to_string(),
+        HarnessPhase::Failed { .. } => lang.pick("失败", "failed"),
+        HarnessPhase::Stopping => lang.pick("停止中…", "stopping…"),
+        HarnessPhase::Stopped => lang.pick("已停止", "stopped"),
+    };
+    match lang {
+        Lang::Zh => format!("Harness：{text}"),
+        Lang::En => format!("Harness: {text}"),
     }
 }
 
@@ -384,7 +400,7 @@ pub fn refresh_status(app: &AppHandle, phase: &HarnessPhase) {
     if app.tray_by_id(TRAY_ID).is_none() {
         return;
     }
-    let label = status_label_for(phase);
+    let label = status_label_for(crate::i18n::of(app), phase);
     let Some(handles) = app.try_state::<TrayHandles>() else {
         log::warn!("the tray exists but its status handle is not managed; the row will stay stale");
         return;
@@ -507,6 +523,7 @@ mod tests {
     /// 「not running」而 Harness 明明在跑。
     #[test]
     fn every_phase_has_a_distinct_label() {
+        use crate::i18n::Lang;
         let phases = [
             HarnessPhase::Idle,
             HarnessPhase::Preparing,
@@ -530,23 +547,34 @@ mod tests {
             HarnessPhase::Stopping,
             HarnessPhase::Stopped,
         ];
-        let labels: Vec<String> = phases.iter().map(status_label_for).collect();
-        for (index, label) in labels.iter().enumerate() {
-            assert!(label.starts_with("Harness: "), "{index}: {label}");
+        for lang in [Lang::En, Lang::Zh] {
+            let labels: Vec<String> = phases.iter().map(|p| status_label_for(lang, p)).collect();
+            let prefix = match lang {
+                Lang::En => "Harness: ",
+                Lang::Zh => "Harness：",
+            };
+            for (index, label) in labels.iter().enumerate() {
+                assert!(label.starts_with(prefix), "{index}: {label}");
+            }
+            let unique: std::collections::HashSet<&String> = labels.iter().collect();
+            assert_eq!(
+                unique.len(),
+                labels.len(),
+                "each phase needs its own wording ({lang:?}): {labels:?}"
+            );
+            // 关键状态可辨认：英文认 ready/failed/plugin fault，中文认对应词。
+            let (ready, failed, fault) = match lang {
+                Lang::En => ("ready", "failed", "plugin fault"),
+                Lang::Zh => ("已就绪", "失败", "插件故障"),
+            };
+            assert!(labels[4].contains(ready), "{}", labels[4]);
+            assert!(labels[5].contains(failed), "{}", labels[5]);
+            assert!(
+                labels[6].contains(fault),
+                "the plugin-fault variant must be distinguishable: {}",
+                labels[6]
+            );
         }
-        let unique: std::collections::HashSet<&String> = labels.iter().collect();
-        assert_eq!(
-            unique.len(),
-            labels.len(),
-            "each phase needs its own wording: {labels:?}"
-        );
-        assert!(labels[4].contains("ready"), "{}", labels[4]);
-        assert!(labels[5].contains("failed"), "{}", labels[5]);
-        assert!(
-            labels[6].contains("plugin fault"),
-            "the plugin-fault variant must be distinguishable: {}",
-            labels[6]
-        );
     }
 
     /// 事件 tag ↔ 相位的对应关系必须覆盖 `HarnessPhase` 的每一个 tag。

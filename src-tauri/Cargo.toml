@@ -45,6 +45,7 @@ rand = "0.8"
 qrcode = "0.14"
 axum = "0.7"
 thiserror.workspace = true
+sys-locale = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

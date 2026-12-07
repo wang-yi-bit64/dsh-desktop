@@ -52,7 +52,7 @@
 
 ## 进度快照
 
-> 最后更新：2026-09-18（0.2-B1 + 0.2-D2 已收尾）· 状态词表见 `AGENTS.md` §7.3
+> 最后更新：2026-12-07（B3 实证重立项、B4 核验完成；其余行沿用 2026-09-18 快照）· 状态词表见 `AGENTS.md` §7.3
 
 | 批次 | 项 | 状态 | 落地证据 |
 |------|----|------|----------------------|
@@ -62,8 +62,8 @@
 | 0.2-A | A4 更新私钥运维演练 | ❌ 未开工 | `~/.tauri/backup/` 有备份约定，无恢复演练记录（与 H0 批次 M1 的 runbook 合并执行可省一份） |
 | 0.2-B | B1 系统托盘 | ✅ **已完成（2026-09-18）** | `src-tauri/src/tray.rs`（图标 / 菜单 / 事件 / 状态行 + 平台分支）、`window.rs::reveal_main_window`、`on_window_event` 的关窗改隐藏、`lib.rs::shutdown`（退出前优雅停机）、`scripts/generate-tray-icons.mjs` + 两份入库图标资产。**决策点 2 采用 A（关窗=隐藏到托盘）**，见下文 B1 执行记录 |
 | 0.2-B | B2 开机自启动（默认关） | ❌ 未开工 | `src-tauri/Cargo.toml` 无 `tauri-plugin-autostart`。**与 B1 的联动**：托盘已让应用具备常驻形态，自启动现在是「锦上添花」而非前置 |
-| 0.2-B | B3 Safe Mode 界面横幅 | 🕓 计划中（前置条件已满足，待开工） | 注入机制 `harness_ui.rs::INJECT_SCRIPT` + `verify:harness-inject`（19 项断言 + 可证伪检查）已落地；对应 `AGENTS.md` §7.2「计划中」行 |
-| 0.2-B | B4 插件禁用语义**重新核验** | ❌ 未开工 | 批次 C 裁决记录在 `dev-plan-disconnected-points.md` §3/§4 决策点 4 |
+| 0.2-B | B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 托盘出口 + 隔离边界登记） | 🕓 计划中（**2026-12-07 实证重立项**：核心链路已落地，余 B3-0 冷启动缺陷 / B3-1 横幅 / B3-2 托盘出口 / B3-3 边界登记） | 实测证据与逐项判据见下文 B3 节（真派生子进程 + 组合树对照 + 活进程 environ/argv）；对应 `AGENTS.md` §7.2「计划中」行 |
+| 0.2-B | B4 插件禁用语义**重新核验** | ✅ **核验已完成（2026-12-07）**，开发与否待裁决 | 上游已有 `disableGeneration`（可逆到下次冷启动，sweep 真删）；核验记录见下文 B4 节。批次 C 原记录在 `dev-plan-disconnected-points.md` §3/§4 决策点 4 |
 | 0.2-C | C1 补丁面审计（上游化候选标记） | ❌ 未开工 | `patches/` 现存 13 个（alpha 线；next 线 14 个），无上游化标记 |
 | 0.2-C | C2 首个上游 PR | ❌ 未开工 | 无。**注**：alpha.2 升级时上游反向采纳了本仓的键盘导航修复（见 §8.6），属事实上的上游化，但未走 PR 流程 |
 | 0.2-C | C3 上游升级演练（实测适配成本） | ❌ 未开工 | `dsh-upgrade-checklist.md` 无演练记录节（与 H0 批次 I2「实跑升级清单」是同一件事，**并入时合并、勿重复立项**） |
@@ -240,40 +240,104 @@
   autostart）真实写入与移除；应用重启后菜单勾选态与系统状态一致。
 - **宣称登记**：同 B1。
 
-### B3 Safe Mode 界面横幅（撤销「刻意后置」的原决策）
+### B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 出口对齐）· 🕓 计划中（2026-12-07 实证重立项）
 
-- **原决策与其依据**：`AGENTS.md` §7.2 登记 🕓 计划中，理由是「等注入机制建在稳定地基上
-  再一次性做」。**该前置条件现已满足**：`harness_ui.rs` 的 `INJECT_SCRIPT` 机制、origin
-  自我早退、`verify:harness-inject` 的 19 项断言与可证伪检查都已落地并进 CI。本批开工，
-  属**按原计划的解除后置**，不是推翻。（H0 计划批次 N3 亦把它列为待裁决选项——两处指向同一工作。）
-- **做法（第一版收敛范围）**：
-  1. `INJECT_SCRIPT` 扩展：检测「当前 profile 是 `desktop-safe-mode`」的事实来源，
-     在 Harness 页顶部注入**只读横幅**；
-  2. ⚠️ 横幅**不可点击、不放「退出安全模式」按钮**——按钮要求 Harness 远程 origin
-     回连宿主 IPC，违反既定的「注入仅 shell → page 单向」纪律（INV-2 / 手机指示器同例，
-     路线图 §10 也重申此禁令）。退出动作走新菜单项「Exit Safe Mode」= 清 safe profile
-     标记 + 普通重启，同一批次实现；
-  3. 横幅文案在窄屏/深色模式的样式约束写进注入脚本的模块文档。
-- **验收**：`verify:harness-inject` 新增断言（安全模式时横幅存在且不渲染为按钮；
-  非安全模式不渲染），**必须带可证伪变体**——把脚本回退为无横幅行为，断言必须变红；
-  CRLF / LF 检出下表现一致（既有守卫纪律）。
-- **宣称登记**：`AGENTS.md` §7.2 该行 🕓 → ✅；README / README.zh-CN 的
-  "Planned" 节移除该项并移入 Features。
+> **v2 改写依据（2026-12-07，全部为当日实测，非文档推断）**：对安全模式做了一次
+> 「落地情况」实证评估——真派生 Harness 子进程（alpha 线组装产物）、对照 dump 组合树、
+> 读活进程 environ/argv。结论：**核心链路已落地且真隔离市场插件**，但存在
+> **1 个真实缺陷（B3-0）+ 2 个可见性/一致性缺口（B3-1/B3-2）+ 1 个隔离边界需如实登记（B3-3）**。
+> 证据与逐项判据如下；本节由「横幅单项」扩为「安全模式落地补全」，横幅仍是其中一项。
 
-### B4 插件禁用语义重新核验（先核验，后决策，不直接开发）
+**已实证落地的部分（不需要再做）**：
 
-- **背景**：批次 C 裁决「只接非破坏性动作」，依据是经代码核验：市场插件**没有**可逆
-  解除挂载方式（改名被冷启动投影还原；摘 `desired.json` 条目触发 `sweepRegistry()`
-  真删）。但**上游 dataelement 套壳现已在安全模式横幅提供「移除插件」**，说明上游
-  Harness 语义自 2026-09-10 以来可能已变化——原裁决的证据链需要重走一遍。
-- **做法**：
-  1. 对照当前上游 `deepseek-ai/dsh`（market / `desired.json` / `sweepRegistry()` /
-     profile 加载器），重走批次 C 的证据链，产出**核验记录**（新事实 vs 旧结论）；
-  2. 若上游已提供 disable / quarantine 语义 → 裁决是否开发
-     `recovery_action: "disable"` + 恢复页按钮（与 H0 批次 N3 的插件相关项合并考虑）；
-  3. 若语义未变 → 在 `dev-plan-disconnected-points.md` 决策点 4 处追加
-     「2026-09 重新核验，结论不变」，让 🕓 状态有新鲜证据支撑。
-- **验收**：核验记录落档（这是核验任务的产物，不是代码）。
+| 事实 | 证据（2026-12-07 实测） |
+|------|------|
+| 安全模式真换 profile + patch | 活进程 argv 含 `--profile desktop-safe-mode --patch …/dsh-desktop-safe.patch.yml`；environ 含 `DSH_SAFE_MODE=1` / `DSH_DISABLE_PLUGINS=1` / `DSH_PROFILE=desktop-safe-mode` |
+| 安全模式能正常启动到就绪 | 无头真启动 exit 0、`ready http://127.0.0.1:<port>`（约 5.6s） |
+| **市场（generation）插件在安全模式下真不挂载** | 构造 dummy generation（`evil-plugin`，声明 `dsh.bundle.patch`）+ `desired.json` 启用：`--profile web` 的组合树含 `evil-row`，`--profile desktop-safe-mode` 的组合树**不含**；投影只写 `profiles/web/package.json`（bundles 追加 evil-plugin），safe profile 的 bundles 保持 `[dsh-base, dsh-web-app]` 不变 |
+| 三个入口（菜单/错误页/恢复页）都先落盘 profile 再启动 | `menu.rs` / `commands.rs::safe_mode_action` / `recovery_action` 三处均先 `ensure_safe_mode_profile` |
+| 标记持久化 + 普通模式出口 | `.safe-mode` 标记写/读/清有单测（含内容损坏仍判请求）；菜单 `harness-normal-mode` 清标记后普通重启 |
+
+> ⚠️ **对 ADR-051「安全模式不隔离插件」的实测更正（重要）**：该登记（2026-09-22）称
+> 「投影不读 profile，坏插件在安全模式下照常加载」。**2026-12-07 实测与此不符**：
+> `projectGenerations(dshHome)` 默认 `profile='web'`（`MARKET_PROFILE='web'`），投影把
+> generation 链接与 bundles **只写进 web profile**；安全模式启动读的是
+> `desktop-safe-mode` profile，其 bundles 不含 generation 插件 ⇒ **市场插件在安全模式下
+> 确实不挂载**（上表第 3 行是决定性对照实验）。ADR-051 描述的「投影不读 profile」字面
+> 属实（投影函数确实不看当前启动 profile），但其**后果推断**（安全模式照常加载坏插件）
+> 对**市场 generation 插件**不成立。仍成立的缺口是：① 普通 `pnpm add` 装进 web profile
+> 的依赖不影响 safe profile（同样被隔离）；② **home 级用户 patch**（`$DSH_HOME/cordis.patch.yml`）
+> 对**每个** profile 生效——实测在 safe 模式下仍被组合（B3-3）。**处置**：按 §7.3 纪律，
+> 计划文档无权改写 ADR——需另立**状态修订 ADR**（ADR-051 的实测更正），本节只登记事实
+> 与待办；在修订 ADR 落地前，AGENTS.md §7.2 该行的「现场级证据」表述以本条实测为准绳复核。
+
+**B3-0（真实缺陷，最高优先）— 冷启动带标记但 profile 目录缺失时，安全模式启动失败**
+
+- **实测复现**：`<dsh_home>/.safe-mode` 存在、`profiles/desktop-safe-mode/` 不存在
+  （例如用户手动清了 profiles、或 profile 落盘曾失败但标记已写）时，`lib.rs` 冷启动分支
+  只调 `start_in_safe_mode()`，**不先 `ensure_safe_mode_profile`** ⇒ Harness 报
+  `profile "desktop-safe-mode" does not exist` 退出码 8（无头 CLI 等价路径实测复现）。
+  三个交互入口都先落盘 profile，唯独**冷启动分支漏了**——而冷启动恰是「上次进了安全模式、
+  这次开机」的必经路径。
+- **修法**：`lib.rs` 冷启动安全分支在 `start_in_safe_mode()` 前补
+  `ensure_safe_mode_profile(&layout.dsh_home)`；落盘失败按既有纪律记 error 并**回落普通启动**
+  （恢复路径宁可多给一次机会，与标记不可读回落同一取向），不得让应用起不来。
+- **验收（可证伪）**：集成测试——建标记、**不建** profile 目录，冷启动必须就绪（profile 被
+  自动补建）；把 `ensure_safe_mode_profile` 去掉则必须复现退出码 8。三平台 CI 执行。
+
+**B3-1（可见性）— 安全模式激活时界面零指示**（原 B3 横幅项，判据不变）
+
+- **实测**：`harness-ui-inject.js` 零 safe 相关代码；`HarnessSnapshot` 无 safe 字段；
+  splash/error/updates/logs/feedback 各页零 safe 指示。用户进了安全模式**看不出来**。
+- **做法**：`INJECT_SCRIPT` 扩展——事实来源用**壳层已知状态**（`start_with_profile` 的
+  profile 参数 / 冷启动标记），经 `push_*` 同款 `webview.eval` 单向下发（INV-2），
+  在 Harness 页顶部注入**只读横幅**；**不可点击、不放退出按钮**（退出走菜单）。
+- **验收**：`verify:harness-inject` 新增断言（安全模式横幅存在且非按钮；非安全模式不渲染），
+  **带可证伪变体**（回退为无横幅必须变红）；CRLF/LF 一致。
+
+**B3-2（一致性）— 托盘缺「以普通模式重启」出口**
+
+- **实测**：`MENU_ID_HARNESS_NORMAL_MODE` 只在应用菜单（`menu.rs`），托盘菜单
+  （`tray.rs`）**没有**该项。关窗驻留后用户只能从托盘操作，却找不到退出安全模式的出口。
+- **做法**：托盘菜单补 `harness-normal-mode` 项（复用同一 id 与 `handle_menu_event`，
+  E7 自动覆盖）；文案走 `i18n::item_label`（已含该项双语）。
+- **验收**：E7 绿；三平台手工核对托盘出现该项且行为与应用菜单一致。
+
+**B3-3（隔离边界，如实登记，不夸大）— home 级用户 patch 在安全模式下仍生效**
+
+- **实测**：`$DSH_HOME/cordis.patch.yml` 写入一条 insert 后，safe 模式组合树**仍含**该行
+  （`readProfilePatches` 把 home 层叠在每个 profile 之上，上游 `dsh-app-boot` 行为）。
+- **处置**：这是上游设计（home 层 = 机器级偏好， outranks profile 层），**不是本仓可单方
+  修的缺陷**。在 SECURITY.md / ADR-051 修订中如实写明「安全模式隔离市场插件与 web profile
+  依赖，但**不隔离 home 级用户 patch**」；不宣称「完全隔离一切第三方代码」。
+
+- **宣称登记（整批完成后）**：`AGENTS.md` §7.2 横幅行 🕓 → ✅；README / README.zh-CN
+  "Planned" 节移除横幅项移入 Features；ADR-051 状态修订 ADR 落地后同步 §7.2 已知缺口行。
+
+### B4 插件禁用语义重新核验 · ✅ 核验已完成（2026-12-07），结论：上游已提供可逆 disable，待裁决是否开发
+
+- **背景**：批次 C（2026-09-10）裁决「只接非破坏性动作」，依据是「改名被冷启动投影还原；
+  摘 `desired.json` 条目触发 `sweepRegistry()` 真删」。本次按原计划重走证据链。
+- **核验记录（2026-12-07，实测 + 代码取证）**：
+  1. **上游已提供专门的 `disableGeneration(dshHome, pluginName)`**
+     （`vendor/dsh-desktop-market-installer/generations/registry.mjs:263`，初版提交
+     `2d91067` 即存在）：从 `desired.json` 摘除该插件的全部 generation id，**generation
+     目录保留**（注释明言 "stays for a fast re-enable"）。市场插件的 `pnpm remove` 路径
+     已被 `projectedGenerationRemoval` 拦截改走它（`index.js:537-543`）。
+  2. **实测可逆性**：对启用中的 dummy generation 调 `disableGeneration` ⇒ desired 清空、
+     **目录仍在**（`listGenerations` 仍列出）⇒ 这一步**可逆**（重新写回 desired 即恢复）。
+  3. **但冷启动 sweep 会真删**：`sweepRegistry()`（`registry.mjs:317`）对「desired 未引用」
+     的 generation `rm -rf`，实测 disable 后跑 sweep ⇒ 目录被删。而 `harness-node-entry.mjs`
+     的冷启动投影**之后必跑 sweep**（`8641966`，2026-09-09 接线）。⇒ **「disable 后不重启」
+     可逆，「disable 后冷启动」即被 sweep 真删**——批次 C 的「真删」结论在冷启动路径上仍成立，
+     但「没有可逆 disable」的表述需更正为「有 disable API，但冷启动 sweep 使其不可跨重启保留」。
+  4. **结论**：上游语义自批次 C 以来**已变化**（有了 named disable API + 市场 remove 改道），
+     但「可逆窗口」只到下一次冷启动。是否开发 `recovery_action:"disable"` 取决于产品取舍：
+     要「跨重启可逆」需上游提供 quarantine/保留语义（当前无），或本仓在 sweep 前拦截（= 另立
+     第二权威，ADR-007 所禁，不做）。
+- **待裁决（归用户）**：A — 暂不开发，维持非破坏性动作，把本核验记录登记进
+  `dev-plan-disconnected-points.md` 决策点 4（🕓 状态有新鲜证据）；B — 开发「disable 到下次
+  冷启动」的有限可逆动作并在 UI 明示该窗口。**本节核验产物已落档（即本记录），开发与否待裁决。**
 
 ---
 
