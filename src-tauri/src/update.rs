@@ -183,8 +183,8 @@ impl UpdateManager {
     /// 事实只在用户碰巧切回更新页时才可见。通知失败只记日志。
     fn announce_ready(&self, version: &str) {
         crate::tray::set_update_ready_status(&self.app, true);
-        let body = format!("Version {version} is ready. Restart to install.");
-        if let Err(error) = crate::notifications::notify_update_ready(&self.app, &body) {
+        let (title, body) = crate::i18n::update_notification(crate::i18n::of(&self.app), version);
+        if let Err(error) = crate::notifications::notify_update_ready(&self.app, title, &body) {
             log::debug!("update-ready notification unavailable: {error}");
         }
     }

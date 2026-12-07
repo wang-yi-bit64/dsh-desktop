@@ -22,7 +22,8 @@ use tauri_plugin_notification::NotificationExt;
 
 /// 弹一条「更新已就绪」的系统通知。
 ///
-/// `body` 含版本号，由调用方给出（[`crate::update::UpdateManager::announce_ready`]）。
+/// `title` / `body` 由调用方按壳层语言给出
+/// （[`crate::update::UpdateManager::announce_ready`] → [`crate::i18n::update_notification`]）。
 ///
 /// # 错误
 ///
@@ -30,11 +31,8 @@ use tauri_plugin_notification::NotificationExt;
 /// 调用方按「通知失败」降级处理（只记 debug），不把它当更新失败上报。
 pub fn notify_update_ready<R: tauri::Runtime>(
     app: &AppHandle<R>,
+    title: &str,
     body: &str,
 ) -> Result<(), tauri_plugin_notification::Error> {
-    app.notification()
-        .builder()
-        .title("Update ready")
-        .body(body)
-        .show()
+    app.notification().builder().title(title).body(body).show()
 }

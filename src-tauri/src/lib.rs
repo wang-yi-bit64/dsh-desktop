@@ -13,6 +13,7 @@ mod commands;
 mod cookies;
 mod feedback;
 mod harness_ui;
+mod i18n;
 mod layout;
 mod logging;
 mod menu;
@@ -74,6 +75,11 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
+            // 壳层文案语言：OS 区域判定一次，manage 进状态供菜单/托盘/对话框取用。
+            // 运行期改系统语言不热切换（重启生效），见 i18n 模块文档。
+            let lang = i18n::Lang::detect();
+            handle.manage(lang);
+
             // 只读资源 + 可写 userData 布局（INV-1 的唯一落点）。
             let layout = layout::resolve_layout(&handle)?;
             layout.ensure_dirs()?;
@@ -86,6 +92,9 @@ pub fn run() {
                 layout.app_data_dir.display(),
                 layout.resource_dir.display()
             );
+            // 语言判定结果在 logging::init **之后**记——在此之前 log 门面还没有
+            // 落盘目标，这一行会静默丢失（诊断包将看不出用户当时是哪种语言）。
+            log::info!("shell UI language: {lang:?}");
 
             let supervisor = Arc::new(HarnessSupervisor::new(
                 handle.clone(),

@@ -452,46 +452,61 @@ fn now_ms() -> u128 {
 ///
 /// # 参数
 ///
+/// * `lang` — 壳层文案语言（[`crate::i18n`]，OS 区域判定）。
 /// * `snapshot` — 桥状态快照；`port` 为 `None` 即「未启动」。
 /// * `lan_ip` — 展示用局域网地址；`None` 时退化为只显示端口号（探测不到
 ///   网卡时仍要给出可用信息，而不是留空）。
 ///
 /// # 返回
 ///
-/// 形如 `Phone Bridge: paired · 192.168.1.5:41234` 的单行文本。三种状态：
+/// 形如 `Phone Bridge: paired · 192.168.1.5:41234`（中文：`手机桥：已配对 · …`）
+/// 的单行文本。三种状态：
 ///
-/// | 条件 | 文案 |
-/// |------|------|
-/// | `port == None` | `Phone Bridge: off` |
-/// | 已配对（`connected`） | `Phone Bridge: paired · <ip>:<port>` |
-/// | 已监听但未握手（`authenticated == false`） | `Phone Bridge: listening (unauth) · <ip>:<port>` |
-/// | 已监听且已握手 | `Phone Bridge: listening · <ip>:<port>` |
+/// | 条件 | 英文文案 | 中文文案 |
+/// |------|------|------|
+/// | `port == None` | `Phone Bridge: off` | `手机桥：未启动` |
+/// | 已配对（`connected`） | `Phone Bridge: paired · <ip>:<port>` | `手机桥：已配对 · <ip>:<port>` |
+/// | 已监听但未握手（`authenticated == false`） | `Phone Bridge: listening (unauth) · <ip>:<port>` | `手机桥：监听中（未鉴权） · <ip>:<port>` |
+/// | 已监听且已握手 | `Phone Bridge: listening · <ip>:<port>` | `手机桥：监听中 · <ip>:<port>` |
 ///
 /// # 示例
 ///
 /// ```ignore
 /// let snapshot = MobileBridgeSnapshot { port: Some(41234), ..Default::default() };
 /// assert_eq!(
-///     status_label(&snapshot, Some("192.168.1.5")),
+///     status_label(Lang::En, &snapshot, Some("192.168.1.5")),
 ///     "Phone Bridge: listening (unauth) · 192.168.1.5:41234"
 /// );
 /// ```
-pub fn status_label(snapshot: &MobileBridgeSnapshot, lan_ip: Option<&str>) -> String {
+pub fn status_label(
+    lang: crate::i18n::Lang,
+    snapshot: &MobileBridgeSnapshot,
+    lan_ip: Option<&str>,
+) -> String {
+    use crate::i18n::Lang;
+    let prefix = lang.pick("手机桥", "Phone Bridge");
     let Some(port) = snapshot.port else {
-        return "Phone Bridge: off".to_string();
+        return match lang {
+            Lang::Zh => format!("{prefix}：未启动"),
+            Lang::En => format!("{prefix}: off"),
+        };
     };
-    let endpoint = match lan_ip {
-        Some(ip) => format!("{ip}:{port}"),
-        None => format!("port {port}"),
+    let endpoint = match (lang, lan_ip) {
+        (_, Some(ip)) => format!("{ip}:{port}"),
+        (Lang::Zh, None) => format!("端口 {port}"),
+        (Lang::En, None) => format!("port {port}"),
     };
     let state = match (snapshot.connected, snapshot.authenticated) {
-        (true, _) => "paired",
-        (false, true) => "listening",
+        (true, _) => lang.pick("已配对", "paired"),
+        (false, true) => lang.pick("监听中", "listening"),
         // 未取得 `dsh-auth-*` cookie 时 `/api/rpc` 必被 Harness 拒绝——如实告知，
         // 否则用户会把「配对成功但调用全 401」当成 Harness 的 bug。
-        (false, false) => "listening (unauth)",
+        (false, false) => lang.pick("监听中（未鉴权）", "listening (unauth)"),
     };
-    format!("Phone Bridge: {state} · {endpoint}")
+    match lang {
+        Lang::Zh => format!("{prefix}：{state} · {endpoint}"),
+        Lang::En => format!("{prefix}: {state} · {endpoint}"),
+    }
 }
 
 /// 探测本机在默认路由上的局域网 IPv4 地址。
@@ -1717,10 +1732,15 @@ mod tests {
     /// 菜单状态文案：四种状态各自可辨；未探测到网卡时退化为端口号而非留空。
     #[test]
     fn status_label_covers_all_bridge_states() {
+        use crate::i18n::Lang;
         let stopped = MobileBridgeSnapshot::default();
         assert_eq!(
-            status_label(&stopped, Some("192.168.1.5")),
+            status_label(Lang::En, &stopped, Some("192.168.1.5")),
             "Phone Bridge: off"
+        );
+        assert_eq!(
+            status_label(Lang::Zh, &stopped, Some("192.168.1.5")),
+            "手机桥：未启动"
         );
 
         let listening = MobileBridgeSnapshot {
@@ -1729,8 +1749,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            status_label(&listening, Some("192.168.1.5")),
+            status_label(Lang::En, &listening, Some("192.168.1.5")),
             "Phone Bridge: listening (unauth) · 192.168.1.5:41234"
+        );
+        assert_eq!(
+            status_label(Lang::Zh, &listening, Some("192.168.1.5")),
+            "手机桥：监听中（未鉴权） · 192.168.1.5:41234"
         );
 
         let authenticated = MobileBridgeSnapshot {
@@ -1738,8 +1762,12 @@ mod tests {
             ..listening.clone()
         };
         assert_eq!(
-            status_label(&authenticated, Some("192.168.1.5")),
+            status_label(Lang::En, &authenticated, Some("192.168.1.5")),
             "Phone Bridge: listening · 192.168.1.5:41234"
+        );
+        assert_eq!(
+            status_label(Lang::Zh, &authenticated, Some("192.168.1.5")),
+            "手机桥：监听中 · 192.168.1.5:41234"
         );
 
         // 已配对时 `authenticated` 不再是关注点（配对即已拿到 cookie）。
@@ -1748,13 +1776,21 @@ mod tests {
             ..listening.clone()
         };
         assert_eq!(
-            status_label(&paired, Some("192.168.1.5")),
+            status_label(Lang::En, &paired, Some("192.168.1.5")),
             "Phone Bridge: paired · 192.168.1.5:41234"
+        );
+        assert_eq!(
+            status_label(Lang::Zh, &paired, Some("192.168.1.5")),
+            "手机桥：已配对 · 192.168.1.5:41234"
         );
 
         assert_eq!(
-            status_label(&listening, None),
+            status_label(Lang::En, &listening, None),
             "Phone Bridge: listening (unauth) · port 41234"
+        );
+        assert_eq!(
+            status_label(Lang::Zh, &listening, None),
+            "手机桥：监听中（未鉴权） · 端口 41234"
         );
     }
 

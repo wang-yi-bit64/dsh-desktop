@@ -87,11 +87,13 @@ pub async fn decide<R: Runtime>(app: &AppHandle<R>) -> QuitDecision {
         }
         QuitInspection::Work { sessions } => {
             log::warn!("quit inspection: {sessions} session(s) running; asking the user");
-            confirm(app, &prompt_running(sessions)).await
+            let lang = crate::i18n::of(app);
+            confirm(app, &prompt_running(lang, sessions)).await
         }
         QuitInspection::Unknown => {
             log::warn!("quit inspection: roster unreadable; asking the user before interrupting");
-            confirm(app, PROMPT_UNKNOWN).await
+            let lang = crate::i18n::of(app);
+            confirm(app, crate::i18n::quit_prompt_unknown(lang)).await
         }
     }
 }
@@ -106,7 +108,7 @@ async fn confirm<R: Runtime>(app: &AppHandle<R>, message: &str) -> QuitDecision 
     let quit = app
         .dialog()
         .message(message)
-        .title("Quit DSH Desktop?")
+        .title(crate::i18n::quit_dialog_title(crate::i18n::of(app)))
         .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
         .kind(tauri_plugin_dialog::MessageDialogKind::Warning);
     if quit.blocking_show() {
@@ -117,37 +119,38 @@ async fn confirm<R: Runtime>(app: &AppHandle<R>, message: &str) -> QuitDecision 
     }
 }
 
-/// 「有 N 个会话在跑」的正文。`sessions` 为 0 表示"问不出来"（走 [`PROMPT_UNKNOWN`]）。
-fn prompt_running(sessions: usize) -> String {
+/// 「有 N 个会话在跑」的正文。`sessions` 为 0 表示"问不出来"（走 unknown 文案）。
+/// 双语文案的唯一产地在 [`crate::i18n`]；这里只保留 N=0 的语义分流。
+fn prompt_running(lang: crate::i18n::Lang, sessions: usize) -> String {
     if sessions == 0 {
-        return PROMPT_UNKNOWN.to_string();
+        return crate::i18n::quit_prompt_unknown(lang).to_string();
     }
-    format!(
-        "{sessions} session(s) are still running in Harness. Quitting stops them.\n\n\
-         Choose \"Quit\" to stop anyway, or \"Cancel\" to go back."
-    )
+    crate::i18n::quit_prompt_running(lang, sessions)
 }
-
-/// 探测不出结论时的正文：宁可多问一次，也不在未知时静默停机。
-const PROMPT_UNKNOWN: &str = "Harness is still running, but the shell could not read its session \
-     list — some work may be in progress.\n\nChoose \"Quit\" to stop anyway, or \"Cancel\" to \
-     go back and check.";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// 文案必须随会话数变化，且 N=0 不得出现"0 session(s)"这种可笑文案
-    /// （N=0 在 `Unknown` 路径上被复用，走专用文案）。
+    /// （N=0 在 `Unknown` 路径上被复用，走专用文案）。两种语言都要成立。
     #[test]
     fn prompt_text_tracks_session_count() {
-        assert_eq!(prompt_running(0), PROMPT_UNKNOWN);
-        let one = prompt_running(1);
-        assert!(one.contains("1 session(s) are still running"), "{one}");
-        let many = prompt_running(3);
-        assert!(many.contains("3 session(s) are still running"), "{many}");
-        // 三种情形两两不同。
-        assert_ne!(one, many);
+        use crate::i18n::Lang;
+        for lang in [Lang::En, Lang::Zh] {
+            assert_eq!(
+                prompt_running(lang, 0),
+                crate::i18n::quit_prompt_unknown(lang)
+            );
+            let one = prompt_running(lang, 1);
+            let many = prompt_running(lang, 3);
+            assert!(one.contains('1'), "{one}");
+            assert!(many.contains('3'), "{many}");
+            // 三种情形两两不同。
+            assert_ne!(one, many);
+        }
+        // 英文侧保留原句式（对外文案不回归）。
+        assert!(prompt_running(Lang::En, 1).contains("1 session(s) are still running"));
     }
 
     /// 只放行"确认退出"：取消不是放行。这条钉住 `is_proceed` 的判据本身——

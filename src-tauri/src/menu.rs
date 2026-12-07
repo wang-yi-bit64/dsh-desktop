@@ -100,11 +100,22 @@ pub const MENU_ID_DEVTOOLS_TOGGLE: &str = "devtools-toggle";
 pub const MENU_ID_APP_QUIT: &str = "app-quit";
 
 /// 构建应用菜单。
+///
+/// 文案按 OS 区域取中文/英文（[`crate::i18n`]，setup 已把判定结果 manage 进
+/// 应用状态）；**id 与事件分发不随语言变**——E7 守卫与托盘共用都只认 id。
 pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
-    let restart =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_RESTART, "Restart Harness").build(app)?;
+    let lang = crate::i18n::of(app);
+    // id → 文案的唯一产地在 i18n::item_label；expect 是安全的：下面的 id 全部
+    // 是常量且被 i18n 的双语穷举单测覆盖（漏一个测试先红，轮不到运行期）。
+    let label = |id: &str| {
+        crate::i18n::item_label(lang, id)
+            .expect("every MENU_ID_* must have a label in i18n::item_label")
+    };
+    let restart = MenuItemBuilder::with_id(MENU_ID_HARNESS_RESTART, label(MENU_ID_HARNESS_RESTART))
+        .build(app)?;
     let safe_mode =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, "Restart in Safe Mode").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, label(MENU_ID_HARNESS_SAFE_MODE))
+            .build(app)?;
     // 安全模式现在是**持久化**的（`<dsh_home>/.safe-mode`），因此必须有一个
     // 对称的出口。否则用户进了安全模式就出不来了——下一次启动还会读见标记、
     // 再进一次，看起来像「卡在恢复模式」。
@@ -112,49 +123,61 @@ pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri:
     // 与「Restart Harness」的区别只在**语义与附带动作**：那条是无条件普通启动，
     // 但**不清标记**，因此重启后仍会回到安全模式；这条清标记后再普通启动。
     // 两条都留着是有意的：前者用于「想让 Harness 重来一次、但仍在安全模式下」。
-    let normal_mode =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_NORMAL_MODE, "Restart in Normal Mode")
-            .build(app)?;
+    let normal_mode = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_NORMAL_MODE,
+        label(MENU_ID_HARNESS_NORMAL_MODE),
+    )
+    .build(app)?;
     // 「View Harness Log」打开**应用内日志页**（批次 D3/D10）。此前它只调
     // `opener` 打开系统文件管理器——在「应用起不来 / 界面卡住」时那条路径
     // 恰好最没用：用户要的是能看到日志，而不是被丢进一个文件夹自己找。
-    let view_log = MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, "View Logs…").build(app)?;
-    let export_diagnostics =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_EXPORT_DIAGNOSTICS, "Export Diagnostics…")
+    let view_log =
+        MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, label(MENU_ID_HARNESS_VIEW_LOG))
             .build(app)?;
+    let export_diagnostics = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_EXPORT_DIAGNOSTICS,
+        label(MENU_ID_HARNESS_EXPORT_DIAGNOSTICS),
+    )
+    .build(app)?;
     // 保留「在文件管理器中打开」为**次**入口（仍有用途：用户要把整个目录
     // 拷走，或日志页本身打不开时）。
-    let reveal_logs =
-        MenuItemBuilder::with_id(MENU_ID_HARNESS_REVEAL_LOGS, "Reveal Log Folder").build(app)?;
+    let reveal_logs = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_REVEAL_LOGS,
+        label(MENU_ID_HARNESS_REVEAL_LOGS),
+    )
+    .build(app)?;
     // LAN 手机桥是显式动作：菜单点击才监听，避免每次启动都在局域网暴露端口。
     let mobile_pair =
-        MenuItemBuilder::with_id(MENU_ID_MOBILE_PAIR, "Phone Pairing (LAN)…").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_MOBILE_PAIR, label(MENU_ID_MOBILE_PAIR)).build(app)?;
     let mobile_stop =
-        MenuItemBuilder::with_id(MENU_ID_MOBILE_STOP, "Stop Phone Bridge").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_MOBILE_STOP, label(MENU_ID_MOBILE_STOP)).build(app)?;
     // 状态行：初始即「未启动」（桥从不自动监听，见 mobile_bridge 模块文档），
     // 无需异步查询，因此 setup 阶段可以同步建好。
     let mobile_status = MenuItemBuilder::with_id(
         MOBILE_STATUS_ID,
-        mobile_bridge::status_label(&MobileBridgeSnapshot::default(), None),
+        mobile_bridge::status_label(lang, &MobileBridgeSnapshot::default(), None),
     )
     .enabled(false)
     .build(app)?;
     let check_updates =
-        MenuItemBuilder::with_id(MENU_ID_UPDATES_CHECK, "Check for Updates…").build(app)?;
+        MenuItemBuilder::with_id(MENU_ID_UPDATES_CHECK, label(MENU_ID_UPDATES_CHECK)).build(app)?;
     // 反馈入口（批次 0.2-D2）：打开**应用内反馈页**而不是直接把用户丢到浏览器。
     // 页面里先给出「报告要附的版本/通道信息」与一键导出诊断包，再给三个外链出口
     // ——把本仓「脱敏诊断包 + 隐私姿态」的工作流前移一步，用户不需要先读完
     // issue 模板才知道该带什么。
-    let feedback = MenuItemBuilder::with_id(MENU_ID_FEEDBACK_OPEN, "Send Feedback…").build(app)?;
-    let quit = MenuItemBuilder::with_id(MENU_ID_APP_QUIT, "Quit DSH Desktop").build(app)?;
+    let feedback =
+        MenuItemBuilder::with_id(MENU_ID_FEEDBACK_OPEN, label(MENU_ID_FEEDBACK_OPEN)).build(app)?;
+    let quit = MenuItemBuilder::with_id(MENU_ID_APP_QUIT, label(MENU_ID_APP_QUIT)).build(app)?;
     // 排障入口：打包版也能开 DevTools（依赖 tauri 的 `devtools` feature）。
     // 加速键用 CmdOrCtrl+Alt+I：macOS 即 ⌘⌥I；Windows 上 WebView2 自带的
     // F12 / Ctrl+Shift+I 在启用 devtools 后同样有效，这里不去抢它们。
-    let devtools = MenuItemBuilder::with_id(MENU_ID_DEVTOOLS_TOGGLE, "Toggle Developer Tools")
-        .accelerator("CmdOrCtrl+Alt+I")
-        .build(app)?;
+    let devtools =
+        MenuItemBuilder::with_id(MENU_ID_DEVTOOLS_TOGGLE, label(MENU_ID_DEVTOOLS_TOGGLE))
+            .accelerator("CmdOrCtrl+Alt+I")
+            .build(app)?;
 
-    let harness_submenu = SubmenuBuilder::new(app, "Harness")
+    let (app_title, harness_title, phone_title) = crate::i18n::submenu_titles(lang);
+    let harness_submenu = SubmenuBuilder::new(app, harness_title)
         .item(&restart)
         .item(&safe_mode)
         .item(&normal_mode)
@@ -166,14 +189,14 @@ pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri:
         .item(&devtools)
         .build()?;
 
-    let mobile_submenu = SubmenuBuilder::with_id(app, PHONE_SUBMENU_ID, "Phone")
+    let mobile_submenu = SubmenuBuilder::with_id(app, PHONE_SUBMENU_ID, phone_title)
         .item(&mobile_status)
         .separator()
         .item(&mobile_pair)
         .item(&mobile_stop)
         .build()?;
 
-    let app_submenu = SubmenuBuilder::new(app, "DSH Desktop")
+    let app_submenu = SubmenuBuilder::new(app, app_title)
         .item(&check_updates)
         .item(&feedback)
         .separator()
@@ -212,7 +235,11 @@ pub fn refresh_bridge_status<R: Runtime>(
     app: &tauri::AppHandle<R>,
     snapshot: &MobileBridgeSnapshot,
 ) {
-    let label = mobile_bridge::status_label(snapshot, mobile_bridge::lan_ipv4().as_deref());
+    let label = mobile_bridge::status_label(
+        crate::i18n::of(app),
+        snapshot,
+        mobile_bridge::lan_ipv4().as_deref(),
+    );
     refresh_mobile_status_in_app_menu(app, &label);
     crate::tray::refresh_mobile_status(app, &label);
 }
