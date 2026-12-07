@@ -1474,6 +1474,21 @@ mod tests {
         headers
     }
 
+    /// 从请求头里取 `Content-Length`（大小写不敏感）。缺失/非法按 0——stub 的
+    /// 客户端（`http_call` / `forward_request`）总是带它；无体请求（GET 握手）
+    /// 没有该头，读 0 字节即止，与旧行为一致。
+    fn parse_content_length(head: &[u8]) -> usize {
+        let text = String::from_utf8_lossy(head);
+        for line in text.split("\r\n") {
+            if let Some((name, value)) = line.split_once(':') {
+                if name.trim().eq_ignore_ascii_case("content-length") {
+                    return value.trim().parse().unwrap_or(0);
+                }
+            }
+        }
+        0
+    }
+
     /// 本地 stub upstream 的应答脚本（V2-4 / V2-5 / V2-6）。
     ///
     /// 为什么不用真实 Harness：这些判据要验证的是**转发层**（状态码透传、超时、
@@ -1541,7 +1556,30 @@ mod tests {
                 tokio::spawn(async move {
                     let mut request = Vec::new();
                     let mut chunk = [0u8; 1024];
-                    loop {
+                    // 读到**完整请求**（头 + Content-Length 声明的体）再应答。
+                    //
+                    // 此前只读到头部结束就 break、随即写响应并 drop stream：
+                    // 请求体若还在内核接收缓冲里没被读完，close() 会发 **RST**
+                    // 而不是 FIN。对端（转发客户端）正在读响应时收到 RST，已缓冲
+                    // 的响应字节被丢弃、read 报 ConnectionReset——macOS runner 上
+                    // 体与头分两个 TCP 段到达时必现（v2_5 的 502 flaky 根因）。
+                    // 读完体再 close 走正常 FIN 挥手，竞态消失。
+                    let header_end = loop {
+                        let Ok(read) = stream.read(&mut chunk).await else {
+                            return;
+                        };
+                        if read == 0 {
+                            break find_header_end(&request);
+                        }
+                        request.extend_from_slice(&chunk[..read]);
+                        let end = find_header_end(&request);
+                        if end < request.len() {
+                            break end;
+                        }
+                    };
+                    let body_len = parse_content_length(&request[..header_end]);
+                    let mut have_body = request.len().saturating_sub(header_end + 4);
+                    while have_body < body_len {
                         let Ok(read) = stream.read(&mut chunk).await else {
                             return;
                         };
@@ -1549,11 +1587,11 @@ mod tests {
                             break;
                         }
                         request.extend_from_slice(&chunk[..read]);
-                        if find_header_end(&request) < request.len() {
-                            break;
-                        }
+                        have_body += read;
                     }
-                    let head = String::from_utf8_lossy(&request).to_string();
+                    // 只把**请求头**交给脚本与记录：体已读完（防 RST），但脚本
+                    // 按 path 分流、记录用于「cookie 是否转发」断言，都不需要体。
+                    let head = String::from_utf8_lossy(&request[..header_end]).to_string();
                     let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
                     if let Ok(mut log) = recorded.lock() {
                         log.push(head.clone());
