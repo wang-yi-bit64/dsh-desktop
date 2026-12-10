@@ -180,11 +180,23 @@ fn create_inner(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::<Wry>::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("DSH Desktop")
-        // 菜单事件走**与应用菜单同一条**分发路径（`crate::menu::handle_menu_event`），
-        // 因此托盘菜单的每一项与同名应用菜单项行为逐字一致。
-        .on_menu_event(|app, event| {
-            crate::menu::handle_menu_event(app, event.id().as_ref());
-        })
+        // ⚠️ 这里**刻意不**调 `.on_menu_event`（qodo #39-1，2026-12-10）。
+        //
+        // Tauri 的菜单事件是**全局单通道**：`muda::MenuEvent::set_event_handler`
+        // 只有一个（`app.rs:2520`），事件经 `EventLoopMessage::MenuEvent` 分支
+        // 遍历 `manager.menu.global_event_listeners`（`app.rs:2753-2766`）——
+        // 而 `TrayIconBuilder::on_menu_event` 与 `AppHandle::on_menu_event`
+        // **push 进的是同一个数组**（`tray/mod.rs:427-435`，其文档原话就是
+        // "called for any menu event, whether … from this window … or from the
+        // tray icon menu"）。两处都注册 ⇒ 同一次点击 `handle_menu_event`
+        // 被**调用两次**。
+        //
+        // 对幂等动作（重启/导出/显示窗口）这只是双倍日志；但 B2 的自启动
+        // toggle 是**读-改-写**——双跑 = 翻转又翻转回来 = 点了没效果。
+        //
+        // 分发器只保留 `lib.rs` 的应用级 listener 一处：它对托盘菜单事件同样
+        // 触发（同一个全局数组），且**托盘创建失败时仍然在位**——反过来只留
+        // 托盘侧注册，Linux 无 libappindicator 的机器上应用菜单就会整块失灵。
         .on_tray_icon_event(|tray, event| {
             // 只认「左键抬起」：按下事件会与随之而来的菜单/拖拽重复触发，
             // 抬起才是用户意图明确的那一刻。

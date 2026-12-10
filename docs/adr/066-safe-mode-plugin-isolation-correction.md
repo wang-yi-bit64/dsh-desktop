@@ -5,7 +5,7 @@
 | 状态 | 已接受 |
 | 日期 | 2026-12-10 |
 | 修订 | [ADR-051](051-archived-capability-known-gap.md) 的**后果推断部分**（其登记口径四条决策全部在役，不受影响）；`AGENTS.md` §7.2 的「↳ 已知缺口：安全模式不隔离插件」行的**现场级证据句**同步更正 |
-| 关联 | [ADR-040](040-plugin-isolation-archive.md)（归档裁定不变）；`docs/dev-plan-0.2-hardening.md` B3 节（2026-12-07 实证重立项，对照实验在第 3 行）；`docs/adr/051` 决策 5（特例分支禁令——本 ADR **不解除**该禁令） |
+| 关联 | [ADR-040](040-archive-plugin-isolation.md)（归档裁定不变）；`docs/dev-plan-0.2-hardening.md` B3 节（2026-12-07 实证重立项，对照实验在第 3 行）；`docs/adr/051` 决策 5（特例分支禁令——本 ADR **不解除**该禁令） |
 
 ## 背景
 

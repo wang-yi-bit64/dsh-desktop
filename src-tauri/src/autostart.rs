@@ -77,31 +77,32 @@ pub async fn toggle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 /// 把应用菜单里的自启动项改写为给定状态的文案。
 ///
-/// 找不到菜单 / 菜单项时静默返回：菜单是**可达性**问题，不是状态问题——
-/// 菜单缺失时切换动作本身已经完成或已失败并记日志。
+/// 定位路径：根菜单 → `APP_SUBMENU_ID` 子菜单 → 自启动项。**两级 get**，因为
+/// `Menu::get` 只查**直接子项**、不递归（qodo #39-13：单级 get 在子菜单里
+/// 永远查 None，文案死在构建时的初始值上）。找不到菜单 / 菜单项时静默返回：
+/// 菜单是**可达性**问题，不是状态问题——菜单缺失时切换动作本身已经完成
+/// 或已失败并记日志。
 ///
-/// # 为什么经 `run_on_main_thread`
+/// # 线程约束（与 `refresh_status` 同一纪律）
 ///
-/// `MenuItem::set_text` 与状态行刷新（`refresh_status`）同一条约束：内部
-/// 派发到主线程。这里通过 [`tauri::AppHandle::run_on_main_thread`] 包一层，
-/// 两个调用点（事件处理器本就在主线程之外）语义一致。`MenuItem` 句柄是
-/// `Send + Sync`（见 `tray.rs` 模块文档对句柄安全性的考证），可以move进闭包。
+/// `MenuItem::set_text` 内部经 `run_on_main_thread` 自派发：主线程调用时
+/// 内联执行，工作线程调用时投递事件，两条路都不死锁（`tray.rs` 的「调用约束」
+/// 有源码级考证）。调用点（`handle_menu_event` 的 spawn 任务）在工作线程上，
+/// 直接调用即可——此前包了一层 `run_on_main_thread` 是冗余跳板（qodo 复核 #5）。
 fn set_menu_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>, lang: Lang, enabled: bool) {
     let Some(item) = app
         .menu()
-        .and_then(|menu| menu.get(MENU_ID_APP_AUTOSTART))
+        .and_then(|menu| menu.get(crate::menu::APP_SUBMENU_ID))
+        .and_then(|entry| entry.as_submenu().cloned())
+        .and_then(|submenu| submenu.get(MENU_ID_APP_AUTOSTART))
         .and_then(|entry| entry.as_menuitem().cloned())
     else {
         return;
     };
-    let label = toggle_label(lang, enabled);
-    let handle = app.clone();
-    // `set_text` 需要主线程；失败只记日志——文案没跟上不该打断任何真实动作。
-    let _ = handle.run_on_main_thread(move || {
-        if let Err(error) = item.set_text(label) {
-            log::warn!("cannot update the autostart menu label: {error}");
-        }
-    });
+    if let Err(error) = item.set_text(toggle_label(lang, enabled)) {
+        // 文案没跟上不该打断任何真实动作——切换本身已在调用方完成或已记日志。
+        log::warn!("cannot update the autostart menu label: {error}");
+    }
 }
 
 #[cfg(test)]

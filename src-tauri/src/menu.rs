@@ -59,6 +59,9 @@ use crate::state::AppState;
 /// `Menu::get` 只查直接子项，定位状态项必须先经该 id 拿到子菜单句柄。
 pub const PHONE_SUBMENU_ID: &str = "phone";
 
+/// 「DSH Desktop」子菜单的 id（自启动文案刷新的定位入口，见 `build_menu`）。
+pub const APP_SUBMENU_ID: &str = "app";
+
 /// 手机桥状态信息项的 id（禁用项，只展示不可点击）。
 pub const MOBILE_STATUS_ID: &str = "mobile-status";
 
@@ -208,7 +211,13 @@ pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri:
         .item(&mobile_stop)
         .build()?;
 
-    let app_submenu = SubmenuBuilder::new(app, app_title)
+    // 子菜单要带稳定 id：`Menu::get` 只查**直接子项**（tauri `menu.rs:363-373`
+    // 的实现就是 `items().find(...)`，不递归）。自启动项的文案刷新
+    // （`autostart::set_menu_label`）靠 `menu.get(APP_SUBMENU_ID)` 先拿到这个
+    // 子菜单、再在它内部 `get` 一次——没有这个 id 就永远查 None，文案死在
+    // 构建时的初始值上（qodo #39-13）。`Phone` 子菜单早有同款 id
+    // （`PHONE_SUBMENU_ID`），这里补齐第二个。
+    let app_submenu = SubmenuBuilder::with_id(app, APP_SUBMENU_ID, app_title)
         .item(&check_updates)
         .item(&feedback)
         .separator()

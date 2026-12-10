@@ -36,8 +36,13 @@ compose() {
 
 ensure_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
-    cp "$HERE/.env.example" "$ENV_FILE"
-    echo "Created $ENV_FILE from .env.example. Fill it in, then rerun." >&2
+    # The copy is created owner-only (600) from the start: on a shared host the
+    # window between "cp" and the first token rewrite must not expose what the
+    # user is about to paste in (qodo #39-6). A pre-existing file is tightened
+    # too, in case it was created by hand with a looser umask.
+    (umask 077 && cp "$HERE/.env.example" "$ENV_FILE")
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    echo "Created $ENV_FILE from .env.example (permissions 600). Fill it in, then rerun." >&2
     exit 1
   fi
 }

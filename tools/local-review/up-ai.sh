@@ -15,11 +15,9 @@ if [[ -z "$TOKEN" || -z "$REPOS" ]]; then
   exit 1
 fi
 
-if [[ -z "$(envval MAGPIE_API_KEY)" ]]; then
-  echo "MAGPIE_API_KEY missing; syncing from the local ZCode provider config ..."
-  "$HERE/use-magpie.sh"
-fi
-
+# Consent gate runs BEFORE any key sync (qodo #39-7): first-time setup used to
+# invoke use-magpie.sh (which submits a model request) just to print the
+# confirmation instructions. Ask first, then sync.
 if [[ "${PR_AGENT_I_UNDERSTAND:-}" != "1" ]]; then
   cat >&2 <<EOF
 PR-Agent polling will post review comments on open PRs of:
@@ -31,6 +29,11 @@ If that is what you want, rerun with:
   PR_AGENT_I_UNDERSTAND=1 ./up-ai.sh
 EOF
   exit 1
+fi
+
+if [[ -z "$(envval MAGPIE_API_KEY)" ]]; then
+  echo "MAGPIE_API_KEY missing; syncing from the local ZCode provider config ..."
+  "$HERE/use-magpie.sh"
 fi
 
 cd "$HERE"

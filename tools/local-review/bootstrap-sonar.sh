@@ -24,8 +24,14 @@ if ! curl -fsS "$HOST/api/system/status" 2>/dev/null | grep -q '"status":"UP"'; 
 fi
 
 # First boot only: admin:admin -> our password. 401 means it already changed.
-curl -fsS -u admin:admin -X POST \
-  "$HOST/api/users/change_password?login=admin&previousPassword=admin&password=${PASS}" \
+# The password goes in the POST **body** (form-encoded), not the query string:
+# a URL arg lands in process listings and SonarQube access logs (qodo #39-14/15),
+# and it must be percent-encoded — a raw &, %, + or # in the password would be
+# parsed as syntax and silently corrupt the stored credential.
+curl -fsS -u admin:admin -X POST "$HOST/api/users/change_password" \
+  --data-urlencode "login=admin" \
+  --data-urlencode "previousPassword=admin" \
+  --data-urlencode "password=${PASS}" \
   >/dev/null 2>&1 || true
 
 CURRENT_TOKEN="$(envval SONAR_TOKEN)"

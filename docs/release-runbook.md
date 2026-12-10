@@ -10,7 +10,7 @@
 | 维度 | 取值来源 | 判据 |
 |------|---------|------|
 | DSH 精确版本 | `docs/dev-plan-defect-remediation.md` 台账 / `scripts/dsh-targets.mjs --version-of <target>` | 与 tag 的后缀通道一致（`rc` ↔ `next`，`alpha` ↔ `alpha`） |
-| Node 支持范围 | `package.json` 的 `engines.node` + `build/harness-node-entry.mjs` 内置 `NODE_VERSION` | 打包用的 Node 版本在 `engines` 声明带内 |
+| Node 支持范围 | `package.json` 的 `engines.node` + `scripts/prepare-harness.mjs` 的 `NODE_VERSION`（内置运行时钉住的版本） | 打包用的 Node 版本在 `engines` 声明带内 |
 | runtime target | `runtime-locks/primary-runtime.json`（URL / 版本 / sha256） | `prepare-primary-runtime --check` 全项齐备 |
 | 补丁适用性 | `npm run gate -- patch-applicability`（±20 行窗口） | clean 无 conflict；漂移即停发重算 |
 | 三平台启动/退出/更新/恢复 | Smoke workflow（`smoke.yml` 手动 dispatch） | 本轮 tag 三平台腿全绿；托盘区无 CI 容器，验收靠手工（§7.2 同口径） |

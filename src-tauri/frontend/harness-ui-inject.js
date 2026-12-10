@@ -116,14 +116,17 @@
     connected: '手机已连接',
     disconnected: '手机未连接',
     hint: '在应用的「Phone」菜单里配对或停止',
-    safeBanner: '安全模式运行中：第三方插件已被隔离',
+    // 文案纪律（qodo #39-3）：不得宣称「第三方插件已被隔离」——ADR-066 的对照
+    // 实验证明残余缺口是 home 级用户 patch（$DSH_HOME/cordis.patch.yml）在安全
+    // 模式下仍被组合。横幅只说**确定成立**的部分：市场插件已隔离；退出入口。
+    safeBanner: '安全模式运行中：市场插件已被隔离（home 级用户补丁仍生效）',
     safeHint: '在应用菜单或托盘里选择「以普通模式重启」即可退出'
   }
   var EN = {
     connected: 'Phone connected',
     disconnected: 'Phone not connected',
     hint: 'Pair or stop from the application\'s Phone menu',
-    safeBanner: 'Running in Safe Mode: third-party plugins are isolated',
+    safeBanner: 'Running in Safe Mode: market plugins are isolated (home-level user patches still apply)',
     safeHint: 'Choose "Restart in Normal Mode" from the app menu or tray to exit'
   }
 
@@ -189,9 +192,17 @@
   //    后才挂载；推送 `false` 或 Harness 重渲染时即时摘除。
   // ---------------------------------------------------------------------
 
-  /** 横幅样式。固定在视口顶部、全宽；配色自带、不依赖 Harness 的变量。 */
+  /**
+   * 横幅样式。**参与文档流**（qodo #39-4）：`position: fixed` + 最高 z-index 的
+   * 浮层会**视觉遮挡** Harness 页顶部控件（Windows 布局里是侧栏开关与
+   * 收起态的新会话按钮）而点击仍落在被盖住的元素上——看得见点不着比完全
+   * 看不见更糟。改为 `position: static` + `order: -1` + flex 宿主：把 body
+   * 变成纵向 flex 容器、横幅排到最前，**推开**而不是盖住后续内容。
+   * Harness 若改用绝对定位的顶栏则横幅仍可能在文档流里（不会重叠浮层）。
+   */
   var BANNER_STYLES =
-    '#' + BANNER_ID + ' { position: fixed; top: 0; left: 0; right: 0; z-index: 2147483647;' +
+    'body { display: flex; flex-direction: column; }' +
+    '#' + BANNER_ID + ' { position: static; order: -1; flex: none;' +
     ' display: flex; align-items: center; justify-content: center; gap: 10px;' +
     ' padding: 7px 16px; box-sizing: border-box;' +
     ' font: 600 12.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;' +
@@ -251,8 +262,9 @@
     if (!banner || !banner.isConnected) {
       banner = createBannerElement()
       host.appendChild(banner)
-      // appendChild 把横幅垫到 body 末尾；真实 DOM 里用 CSS `position: fixed;
-      // top: 0` 固定在视口顶部，不依赖 DOM 顺序。
+      // appendChild 把横幅垫到 body 末尾，但样式表里 `order: -1`（宿主 body
+      // 是纵向 flex）把它排到**第一个**视觉位——参与文档流、推开后续内容，
+      // 而不是浮层盖住顶部控件（qodo #39-4）。不依赖 DOM 顺序。
     }
     var copy = text()
     var label = copy.safeBanner + ' — ' + copy.safeHint

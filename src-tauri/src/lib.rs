@@ -40,8 +40,9 @@ use state::{AppState, HarnessSupervisor};
 
 use dsh_host::launch::LauncherConfig;
 
-/// 冷启动 profile 判定：标记在且安全 profile 已就绪 ⇒ `Some(SAFE_MODE_PROFILE)`，
-/// 否则 `None`（普通启动）。
+/// 冷启动 profile 判定：标记在且安全 profile 已就绪 ⇒ `Some(SAFE_MODE_PROFILE)`；
+/// 标记不在 ⇒ `None`（普通启动，无副作用）；标记在但落盘失败 ⇒ **`None` +
+/// 保留标记**（普通启动，但失败原因留在三处可观察面）。
 ///
 /// # 为什么存在（B3-0，2026-12-10）
 ///
@@ -56,9 +57,15 @@ use dsh_host::launch::LauncherConfig;
 /// * 标记不存在 ⇒ 普通启动（不建 profile——普通用户不该凭空多出一个安全目录）。
 /// * 标记在：**先落盘 profile 再启动**。`ensure_safe_mode_profile` 是幂等的
 ///   （`write_if_changed`），常规路径只是一次存在性检查 + 可能的补建。
-/// * 落盘失败 ⇒ 记 error 并 `None`（回落普通启动）。安全模式是恢复路径，宁可多给
-///   一次机会，也不让应用起不来——与 `safe_mode_requested` 对「标记不可读」的取向
-///   是同一件事的两面（该函数同样只看存在性、损坏不阻断启动）。
+/// * 落盘失败 ⇒ 回落普通启动。安全模式是恢复路径，宁可多给一次机会，也不让应用
+///   起不来——与 `safe_mode_requested` 对「标记不可读」的取向是同一件事的两面。
+///   **回落必须可见**（qodo #39-5）：用户明确请求过安全模式，静默跳过 = 「点了
+///   4 次安全模式每次都被悄悄撤销」那个原始事故的变体。因此失败时 (a) 记
+///   `log::error`（诊断包可见），(b) **保留标记不删**——本次没成，但下一次
+///   冷启动（或用户重启）仍会尝试进安全模式；删标记等于替用户放弃恢复请求。
+///   (c) 调用方在启动后把回落事实写进桌面日志缓冲（`push_desktop`），splash /
+///   日志页都能看到。不做模态弹窗：应用刚起来就弹窗会打断正常启动流程，
+///   且该失败在**下一次**冷启动自愈的概率很高（临时性的写盘故障）。
 ///
 /// 返回 profile 名而不是布尔，调用方（`run` 的启动分支）直接把它交给
 /// `start_in_safe_mode` 的语义；`Some`/`None` 同时就是「是否要记安全模式启动日志」
@@ -78,8 +85,11 @@ fn cold_start_profile(dsh_home: &std::path::Path) -> Option<&'static str> {
             Some(dsh_host::safe_mode::SAFE_MODE_PROFILE)
         }
         Err(error) => {
+            // 三处可见面：error 日志（诊断包）+ 标记保留（下次冷启动重试）+
+            // 返回值以外的回落事实由调用方写进桌面日志缓冲。标记**刻意不删**。
             log::error!(
-                "cannot materialise the safe-mode profile ({error}); falling back to a normal start"
+                "cannot materialise the safe-mode profile ({error}); falling back to a normal start \
+                 this launch — the safe-mode request is kept and the next start will retry"
             );
             None
         }

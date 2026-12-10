@@ -103,7 +103,12 @@ services:
       - /src/scripts
       - /src/build
     volumes:
-      - ../..:/src
+      # Scan targets are read-only (qodo #39-9): the scanner only needs to READ
+      # source; the SARIF output lands in a named volume mounted read-write at
+      # exactly the path it writes. The old `../..:/src` rw mount gave the
+      # image write access to the entire checkout.
+      - ../..:/src:ro
+      - ./.local-review:/src/tools/local-review/.local-review
       - semgrep_cache:/root/.cache/semgrep
     environment:
       # Podman injects the host's http_proxy/https_proxy into containers, where
@@ -126,6 +131,10 @@ services:
     # only. On Linux Docker this lets the container reach that loopback socket;
     # Docker Desktop on macOS/Windows cannot, so the local-Ollama profile below
     # remains the fallback there.
+    # ⚠️ Documented trade-off (qodo #39-10): host networking gives this
+    # third-party image reach to ALL loopback services on the host, not just the
+    # relay. Accepted for this machine-local tool stack; do not copy this
+    # pattern into anything that ships.
     image: docker.io/pragent/pr-agent:0.51.0-github_polling
     profiles: ["ai"]
     network_mode: host

@@ -621,7 +621,16 @@ check('安全模式：横幅被 Harness 重渲染摘掉后能重新挂载', () =
  * @returns {string|null} 上游变体；两处回退有任何一处没命中就返回 `null`
  */
 function upstreamVariant(source) {
-  const withoutInitialHidden = source.replace('    created.hidden = true\n', '')
+  // ⚠️ 锚点必须唯一到**指示器**的创建（`createElement`）：B3-1 加入横幅后
+  // `createBannerElement` 里也有一行 `created.hidden = true`，而
+  // `String.replace` 只替换**第一处**命中——不加限定时变体会误拆横幅的
+  // 防线而不是指示器的（qodo 复核 #2，2026-12-10）。用 `createElement` 的
+  // 专属前缀（`createElement('span')` + `id = ELEMENT_ID`）定界。
+  const indicatorAnchor = "  function createElement() {\n    var created = document.createElement('span')\n    created.id = ELEMENT_ID\n    created.hidden = true\n"
+  const withoutInitialHidden = source.replace(
+    indicatorAnchor,
+    "  function createElement() {\n    var created = document.createElement('span')\n    created.id = ELEMENT_ID\n"
+  )
   if (withoutInitialHidden === source) return null
 
   const refreshLine = '    sidebarRoot = liveElement(sidebarRoot, ROOT_SELECTOR)\n'
