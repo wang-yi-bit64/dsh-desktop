@@ -10,19 +10,24 @@ BASE="${BASE:-http://127.0.0.1:3425}"
 MODEL="$(envval MAGPIE_MODEL)"
 MODEL="${MODEL:-auto/deepseek-v4.1-flash-1017}"
 
-# Guard against sending the relay key off-host (qodo #39-2): the documented
-# topology is loopback-only. A stale or hand-edited MAGPIE_API_BASE pointing at
-# a remote host would otherwise carry the key (and later, review content) off
-# this machine. Loopback names resolve via getent so literal IPs and localhost
-# variants are both caught.
-LOOP_HOST="${BASE#http://}"
-LOOP_HOST="${LOOP_HOST%%[:/]*}"   # strip port and any path: 127.0.0.1:3425/x → 127.0.0.1
-RESOLVED="$(getent hosts "$LOOP_HOST" 2>/dev/null | awk '{print $1}' || true)"
-if [[ -z "$RESOLVED" ]] || ! printf '%s\n' "$RESOLVED" "$LOOP_HOST" | grep -qE '^(127\.|::1$|localhost$)'; then
-  echo "Refusing to continue: MAGPIE_API_BASE (${BASE}) does not resolve to loopback." >&2
-  echo "This setup is loopback-only by design; edit .env if you really know better." >&2
+# Guard against sending the relay key off-host (qodo #39-2, hardened per
+# follow-up #1): validating a hostname *fragment* is not enough — curl resolves
+# the URL itself and could pick a non-loopback address, and a name→IP check can
+# diverge from what the HTTP client connects to (TOCTOU, /etc/hosts tricks,
+# proxy env). So: extract the **port only**, build the URL from the fixed
+# numeric loopback address 127.0.0.1, and disable proxies for the probe. The
+# connection can now never leave the host regardless of what MAGPIE_API_BASE
+# says; the configured base is kept in .env for the containers but the probe
+# does not trust it.
+LOOP_PORT="${BASE#http://}"
+LOOP_PORT="${LOOP_PORT%%/*}"   # strip any path first
+LOOP_PORT="${LOOP_PORT##*:}"       # 127.0.0.1:3425 → 3425; bare host (no colon) → unchanged
+if ! [[ "$LOOP_PORT" =~ ^[0-9]{1,5}$ ]] || [[ "$LOOP_PORT" -lt 1 || "$LOOP_PORT" -gt 65535 ]]; then
+  echo "Refusing to continue: cannot read a valid port from MAGPIE_API_BASE (${BASE})." >&2
+  echo "Expected the form http://<loopback-host>:<port>; this setup is loopback-only by design." >&2
   exit 1
 fi
+BASE="http://127.0.0.1:${LOOP_PORT}"
 
 KEY="$(python3 - "$HOME/.zcode/v2/provider_config.json" <<'PY'
 import json, sys
@@ -50,7 +55,7 @@ fi
 # itself travels via a header argument (never printed, same as before).
 PROBE_OUT="$(mktemp)"
 trap 'rm -f "$PROBE_OUT"' EXIT
-CODE="$(curl -s -o "$PROBE_OUT" -w '%{http_code}' \
+CODE="$(curl -s --noproxy '*' -o "$PROBE_OUT" -w '%{http_code}' \
   -X POST "${BASE%/}/v1/messages" \
   -H "x-api-key: ${KEY}" \
   -H 'content-type: application/json' \
