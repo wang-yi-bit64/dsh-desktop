@@ -66,6 +66,11 @@
   var SETTINGS_SELECTOR = '[data-dsh-sidebar-settings]'
   /** 侧边栏根——`data-dsh-sidebar-wide` 的产地，决定宽/窄两套排布。 */
   var ROOT_SELECTOR = '[data-dsh-sidebar-root]'
+  /** 安全模式横幅元素 id（批次 B3-1）。同样用作样式表 id 前缀。 */
+  var BANNER_ID = 'dsh-desktop-safe-mode-banner'
+  var BANNER_STYLE_ID = BANNER_ID + '-style'
+  /** 横幅宿主：页面顶部的直接子元素，`appendChild` 即固定在文档最前。 */
+  var BANNER_HOST = 'body'
 
   /**
    * 是否运行在本机 Harness 页上。
@@ -92,6 +97,8 @@
 
   /** 手机桥是否已连接。初始未知，按「未连接」渲染，等壳层推送纠正。 */
   var connected = false
+  /** 安全模式是否激活（批次 B3-1）。由壳层推送；默认关。 */
+  var safeMode = false
   /** 指示器元素（缓存；被 Harness 重渲染摘掉后重新查询）。 */
   var element = null
   /** 宿主区缓存。 */
@@ -102,16 +109,25 @@
   var scheduled = false
   /** MutationObserver 是否已挂上（DOM 就绪前无法挂）。 */
   var observing = false
+  /** 安全模式横幅元素（缓存；[`renderBanner`] 按需重建）。 */
+  var banner = null
 
   var ZH = {
     connected: '手机已连接',
     disconnected: '手机未连接',
-    hint: '在应用的「Phone」菜单里配对或停止'
+    hint: '在应用的「Phone」菜单里配对或停止',
+    // 文案纪律（qodo #39-3）：不得宣称「第三方插件已被隔离」——ADR-066 的对照
+    // 实验证明残余缺口是 home 级用户 patch（$DSH_HOME/cordis.patch.yml）在安全
+    // 模式下仍被组合。横幅只说**确定成立**的部分：市场插件已隔离；退出入口。
+    safeBanner: '安全模式运行中：市场插件已被隔离（home 级用户补丁仍生效）',
+    safeHint: '在应用菜单或托盘里选择「以普通模式重启」即可退出'
   }
   var EN = {
     connected: 'Phone connected',
     disconnected: 'Phone not connected',
-    hint: 'Pair or stop from the application\'s Phone menu'
+    hint: 'Pair or stop from the application\'s Phone menu',
+    safeBanner: 'Running in Safe Mode: market plugins are isolated (home-level user patches still apply)',
+    safeHint: 'Choose "Restart in Normal Mode" from the app menu or tray to exit'
   }
 
   /** 手机图标（与上游同一枚，保持品牌一致）。 */
@@ -160,6 +176,104 @@
   function liveElement(cached, selector) {
     if (cached && cached.isConnected) return cached
     return document.querySelector(selector) || null
+  }
+
+  // ---------------------------------------------------------------------
+  // 安全模式横幅（批次 B3-1）
+  //
+  // 与手机指示器同一条推送纪律：事实来源是**壳层已知状态**（启动 profile），
+  // 经 `webview.eval` 单向下发，页面不轮询、不回连。两条硬约束来自
+  // dev-plan 的验收判据：
+  //
+  // 1. **只读**：横幅是 `role="status"` 的静态条，没有任何点击目标——退出
+  //    走应用菜单 / 托盘的「以普通模式重启」（B3-2 已补托盘项）。一个看着
+  //    可点、点了没反应的控件是一句谎话，与文件头「为什么是指示器」同一取向。
+  // 2. **非安全模式不渲染**：横幅默认不存在，只有 `setSafeMode(true)` 推送
+  //    后才挂载；推送 `false` 或 Harness 重渲染时即时摘除。
+  // ---------------------------------------------------------------------
+
+  /**
+   * 横幅样式。**参与文档流**（qodo #39-4）：`position: fixed` + 最高 z-index 的
+   * 浮层会**视觉遮挡** Harness 页顶部控件（Windows 布局里是侧栏开关与
+   * 收起态的新会话按钮）而点击仍落在被盖住的元素上——看得见点不着比完全
+   * 看不见更糟。改为 `position: static` + `order: -1` + flex 宿主：把 body
+   * 变成纵向 flex 容器、横幅排到最前，**推开**而不是盖住后续内容。
+   * Harness 若改用绝对定位的顶栏则横幅仍可能在文档流里（不会重叠浮层）。
+   */
+  var BANNER_STYLES =
+    'body { display: flex; flex-direction: column; }' +
+    '#' + BANNER_ID + ' { position: static; order: -1; flex: none;' +
+    ' display: flex; align-items: center; justify-content: center; gap: 10px;' +
+    ' padding: 7px 16px; box-sizing: border-box;' +
+    ' font: 600 12.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;' +
+    ' color: #ffd08a; background: #1d2a48; border-bottom: 1px solid #37456b;' +
+    ' pointer-events: none; }' +
+    '#' + BANNER_ID + ' > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }' +
+    '#' + BANNER_ID + '[hidden] { display: none; }'
+
+  /** 注入横幅样式表（只注入一次；与指示器样式表相互独立）。 */
+  function ensureBannerStyle() {
+    if (!document.head) return
+    if (document.getElementById(BANNER_STYLE_ID)) return
+    var style = document.createElement('style')
+    style.id = BANNER_STYLE_ID
+    style.textContent = BANNER_STYLES
+    document.head.appendChild(style)
+  }
+
+  /**
+   * 创建横幅元素。
+   *
+   * 创建即 `hidden = true`（与指示器同一道防线：任何后续步骤失败，
+   * 都不会漏出一个未定态的元素）。`role="status"` + `aria-live="polite"`
+   * 让屏幕阅读器在横幅出现时播报一次。
+   *
+   * @returns {HTMLElement} 新建的横幅
+   */
+  function createBannerElement() {
+    var created = document.createElement('div')
+    created.id = BANNER_ID
+    created.hidden = true
+    created.setAttribute('role', 'status')
+    created.setAttribute('aria-live', 'polite')
+    // ⚠️ 只有一个 span，没有任何可交互子元素——「只读」的 structural 表达。
+    created.innerHTML = '<span aria-hidden="false"></span>'
+    return created
+  }
+
+  /**
+   * 按当前 `safeMode` 状态挂载 / 摘除 / 渲染横幅。
+   *
+   * 幂等且永不早退（与指示器 `render` 同一纪律）：横幅不存在时按需创建，
+   * 被 Harness 重渲染摘掉后重新补挂；文案每次从 `safeMode` 与语言重算。
+   *
+   * @param {HTMLElement|null} cached 上次的横幅元素
+   * @returns {HTMLElement|null} 处理后的横幅元素（关闭状态返回 `null`）
+   */
+  function renderBanner(cached) {
+    var host = document.body
+    // `body` 尚未解析出来时挂不了——等下一轮观察器同步（注入发生在文档解析前）。
+    if (!host) return null
+    if (!safeMode) {
+      if (cached && cached.parentElement) cached.parentElement.removeChild(cached)
+      return null
+    }
+    var banner = cached && cached.isConnected ? cached : document.getElementById(BANNER_ID)
+    if (!banner || !banner.isConnected) {
+      banner = createBannerElement()
+      host.appendChild(banner)
+      // appendChild 把横幅垫到 body 末尾，但样式表里 `order: -1`（宿主 body
+      // 是纵向 flex）把它排到**第一个**视觉位——参与文档流、推开后续内容，
+      // 而不是浮层盖住顶部控件（qodo #39-4）。不依赖 DOM 顺序。
+    }
+    var copy = text()
+    var label = copy.safeBanner + ' — ' + copy.safeHint
+    if (banner.hidden !== false) banner.hidden = false
+    var labelSpan = banner.children.length ? banner.children[0] : null
+    if (labelSpan && labelSpan.textContent !== label) labelSpan.textContent = label
+    if (banner.getAttribute('aria-label') !== label) banner.setAttribute('aria-label', label)
+    if (banner.title !== label) banner.title = label
+    return banner
   }
 
   /** 当前应使用的文案表。 */
@@ -229,9 +343,12 @@
    * 同步一轮：补样式、必要时挂载、然后渲染。
    *
    * 挂载与状态解耦——宿主区存在就挂上，可见性交给 [`render`]。
+   * 安全模式横幅走同一条同步路径（[`renderBanner`]）：Harness 的重渲染会把它
+   * 连带摘掉，观察器触发的下一轮 `sync` 负责补挂。
    */
   function sync() {
     ensureStyle()
+    ensureBannerStyle()
     settingsArea = liveElement(settingsArea, SETTINGS_SELECTOR)
     if (settingsArea) {
       element = liveElement(element, '#' + ELEMENT_ID)
@@ -242,6 +359,7 @@
       element = null
     }
     render()
+    banner = renderBanner(banner)
   }
 
   /**
@@ -286,7 +404,21 @@
     sync()
   }
 
-  window[GLOBAL_KEY] = { setStatus: setStatus, sync: sync }
+  /**
+   * 壳层推送入口：更新安全模式状态（批次 B3-1）。
+   *
+   * 由 `webview.eval()` 调用，例如
+   * `window.__dshDesktopPhone.setSafeMode(true)`。语义与 [`setStatus`] 相同：
+   * 值没变也重绘（幂等），因为 DOM 可能刚被 Harness 重建。
+   *
+   * @param {boolean} next 安全模式是否激活
+   */
+  function setSafeMode(next) {
+    safeMode = next === true
+    sync()
+  }
+
+  window[GLOBAL_KEY] = { setStatus: setStatus, setSafeMode: setSafeMode, sync: sync }
 
   if (document.documentElement) observe()
   else document.addEventListener('DOMContentLoaded', observe, { once: true })

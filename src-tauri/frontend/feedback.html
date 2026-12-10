@@ -14,22 +14,45 @@
     />
     <title>DSH Desktop · Feedback</title>
     <style>
+      /* 壳层共享 token（与 error.html / updates.html / logs.html 同源）。 */
       :root {
         color-scheme: light dark;
-        --bg: #0c1426;
-        --panel: #1c1c1f;
-        --line: #2e2e33;
-        --ink: #e8e8ea;
-        --muted: #9a9aa2;
-        --accent: #4d6bfe;
-        font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --bg: #f5f6fa;
+        --surface: #ffffff;
+        --ink: #191d28;
+        --muted: #62697a;
+        --line: #dfe3ec;
+        --hover: rgba(25, 29, 40, 0.06);
+        --accent: #3650d6;
+        --warn-ink: #8a5a00;
+        --danger-ink: #b3261e;
+        --danger-bg: rgba(179, 38, 30, 0.08);
+        --success-ink: #1c6b42;
+        --success-bg: rgba(28, 107, 66, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c1426;
+          --surface: #16203a;
+          --ink: #eef1f7;
+          --muted: #9aa3b5;
+          --line: #26314d;
+          --hover: rgba(255, 255, 255, 0.06);
+          --accent: #3650d6;
+          --warn-ink: #ffd08a;
+          --danger-ink: #fca5a5;
+          --danger-bg: rgba(220, 38, 38, 0.12);
+          --success-ink: #8ee0ae;
+          --success-bg: rgba(38, 122, 74, 0.16);
+        }
       }
       * { box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; }
       body { display: flex; flex-direction: column; color: var(--ink); background: var(--bg); }
       header {
         display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-        padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+        padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
       }
       h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
       .spacer { flex: 1 1 auto; }
@@ -37,12 +60,14 @@
         min-height: 30px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px;
         color: var(--ink); background: transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
       }
-      .action:hover { background: rgba(255,255,255,.06); }
+      .action:hover { color: var(--accent); border-color: var(--accent); }
+      .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       .action.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+      .action.primary:hover { background: #4059e8; border-color: #4059e8; }
       .action[disabled] { opacity: .55; cursor: default; }
-      .notice { margin: 0; padding: 8px 16px; color: #fca5a5; background: rgba(220,38,38,.12); font-size: 12px; }
+      .notice { margin: 0; padding: 8px 16px; color: var(--danger-ink); background: var(--danger-bg); font-size: 12px; }
       .notice[hidden] { display: none; }
-      .notice.success { color: #8ee0ae; background: rgba(38,122,74,.16); }
+      .notice.success { color: var(--success-ink); background: var(--success-bg); }
       main { flex: 1 1 auto; overflow: auto; padding: 16px; }
       section { margin: 0 0 22px; max-width: 760px; }
       h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
@@ -50,18 +75,20 @@
       dl {
         display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px;
         margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
-        background: rgba(127,127,127,.06); font-size: 12px;
+        background: var(--surface); font-size: 12px;
       }
       dt { color: var(--muted); }
-      dd { margin: 0; font-family: Consolas, "Courier New", ui-monospace, monospace; word-break: break-all; }
-      .warn { color: #ffd08a; }
+      dd { margin: 0; font-family: ui-monospace, Consolas, "Courier New", monospace; word-break: break-all; }
+      .warn { color: var(--warn-ink); }
       .channels { display: flex; gap: 8px; flex-wrap: wrap; }
       button.channel {
         min-height: 32px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line);
         color: var(--ink); background: transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
       }
-      button.channel:hover { background: rgba(255,255,255,.06); }
+      button.channel:hover { color: var(--accent); border-color: var(--accent); }
+      button.channel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       button.channel.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+      button.channel.primary:hover { background: #4059e8; border-color: #4059e8; }
       button.channel[disabled] { opacity: .55; cursor: default; }
       @media (max-width: 620px) {
         dl { grid-template-columns: 1fr; }

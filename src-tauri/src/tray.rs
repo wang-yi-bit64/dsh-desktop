@@ -46,9 +46,9 @@ use tauri::{AppHandle, Manager, Runtime, Wry};
 
 use crate::menu::{
     MENU_ID_APP_QUIT, MENU_ID_FEEDBACK_OPEN, MENU_ID_HARNESS_EXPORT_DIAGNOSTICS,
-    MENU_ID_HARNESS_RESTART, MENU_ID_HARNESS_SAFE_MODE, MENU_ID_HARNESS_VIEW_LOG,
-    MENU_ID_MOBILE_PAIR, MENU_ID_MOBILE_STOP, MENU_ID_UPDATES_CHECK, MOBILE_STATUS_ID,
-    PHONE_SUBMENU_ID,
+    MENU_ID_HARNESS_NORMAL_MODE, MENU_ID_HARNESS_RESTART, MENU_ID_HARNESS_SAFE_MODE,
+    MENU_ID_HARNESS_VIEW_LOG, MENU_ID_MOBILE_PAIR, MENU_ID_MOBILE_STOP, MENU_ID_UPDATES_CHECK,
+    MOBILE_STATUS_ID, PHONE_SUBMENU_ID,
 };
 use crate::state::{AppState, HarnessPhase, STATUS_EVENT};
 use crate::window;
@@ -180,11 +180,23 @@ fn create_inner(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::<Wry>::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("DSH Desktop")
-        // 菜单事件走**与应用菜单同一条**分发路径（`crate::menu::handle_menu_event`），
-        // 因此托盘菜单的每一项与同名应用菜单项行为逐字一致。
-        .on_menu_event(|app, event| {
-            crate::menu::handle_menu_event(app, event.id().as_ref());
-        })
+        // ⚠️ 这里**刻意不**调 `.on_menu_event`（qodo #39-1，2026-12-10）。
+        //
+        // Tauri 的菜单事件是**全局单通道**：`muda::MenuEvent::set_event_handler`
+        // 只有一个（`app.rs:2520`），事件经 `EventLoopMessage::MenuEvent` 分支
+        // 遍历 `manager.menu.global_event_listeners`（`app.rs:2753-2766`）——
+        // 而 `TrayIconBuilder::on_menu_event` 与 `AppHandle::on_menu_event`
+        // **push 进的是同一个数组**（`tray/mod.rs:427-435`，其文档原话就是
+        // "called for any menu event, whether … from this window … or from the
+        // tray icon menu"）。两处都注册 ⇒ 同一次点击 `handle_menu_event`
+        // 被**调用两次**。
+        //
+        // 对幂等动作（重启/导出/显示窗口）这只是双倍日志；但 B2 的自启动
+        // toggle 是**读-改-写**——双跑 = 翻转又翻转回来 = 点了没效果。
+        //
+        // 分发器只保留 `lib.rs` 的应用级 listener 一处：它对托盘菜单事件同样
+        // 触发（同一个全局数组），且**托盘创建失败时仍然在位**——反过来只留
+        // 托盘侧注册，Linux 无 libappindicator 的机器上应用菜单就会整块失灵。
         .on_tray_icon_event(|tray, event| {
             // 只认「左键抬起」：按下事件会与随之而来的菜单/拖拽重复触发，
             // 抬起才是用户意图明确的那一刻。
@@ -241,7 +253,11 @@ pub type TrayMenuHandles = (
 /// 1. 首项是 Harness 状态行——窗口藏起来之后，这是唯一能看见进度的落点；
 /// 2. 有「Show Window」（[`TRAY_SHOW_ID`]）——窗口藏起来之后才需要它，而且在
 ///    Linux 上它是**唯一**的唤回入口（那里没有点击事件）；
-/// 3. `Phone` 子菜单保留（配对 / 停桥要在窗口藏起来时也能用）。
+/// 3. `Phone` 子菜单保留（配对 / 停桥要在窗口藏起来时也能用）；
+/// 4. Harness 组里补「以普通模式重启」（批次 B3-2）：关窗驻留后托盘是主要操作面，
+///    安全模式的**出口**不能只在应用菜单里——否则窗口一藏，退出安全模式就没有
+///    任何可达路径。id 与处理器都与应用菜单同一份（[`crate::menu::handle_menu_event`]），
+///    E7 门禁自动覆盖。
 pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
     let lang = crate::i18n::of(app);
     // id → 文案与应用菜单同一产地（i18n::item_label）：同一 id 两处必须同文案。
@@ -260,6 +276,13 @@ pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
     let safe_mode =
         MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, label(MENU_ID_HARNESS_SAFE_MODE))
             .build(app)?;
+    // B3-2：安全模式的托盘出口。与应用菜单共用 [`MENU_ID_HARNESS_NORMAL_MODE`]，
+    // 文案同出 [`crate::i18n::item_label`]（该 id 早已双语登记）。
+    let normal_mode = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_NORMAL_MODE,
+        label(MENU_ID_HARNESS_NORMAL_MODE),
+    )
+    .build(app)?;
     let view_log =
         MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, label(MENU_ID_HARNESS_VIEW_LOG))
             .build(app)?;
@@ -313,6 +336,7 @@ pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
         .separator()
         .item(&restart)
         .item(&safe_mode)
+        .item(&normal_mode)
         .separator()
         .item(&view_log)
         .item(&export_diagnostics)

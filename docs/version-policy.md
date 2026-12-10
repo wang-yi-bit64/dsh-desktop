@@ -173,7 +173,7 @@ Version                package.json（唯一 SSOT，Cargo.toml/Cargo.lock 由脚
 | 环节 | 所有者 | 落点 | 谁来写 |
 |---|---|---|---|
 | 分类 | **机器** | commit 类型 | 提交者只需守 commit 规范 |
-| Feature Log | 机器 + 人工复核 | `docs/releases/FEATURES.md` | `feature-log.mjs` |
+| Feature Log | 机器 + 人工复核 | `docs/releases/FEATURES.md` | 人工按 `scripts/conventional-commits.mjs` 同一判据复核（`feature-log.mjs` 生成器**尚未落地**，见 `FEATURES.md` §0.3 的如实声明） |
 | Release Plan | **人工决策**（唯一的自由意志节点） | `release-manifest.json` | 发版人 |
 | Version | **机器派生** | `package.json` | `version:next` |
 

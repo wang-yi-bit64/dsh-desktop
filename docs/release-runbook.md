@@ -2,6 +2,25 @@
 
 > 从 `AGENTS.md` 原 §8「版本与发布」迁入：§8.1~§8.5 全节 + §8.6 全节（含通道细则与历史发布记录）。被钉住的 DSH 版本表仍在 `AGENTS.md` §8.6 保留一份权威副本。
 
+### 8.0 兼容矩阵（Compatibility Matrix；roadmap §5.1 的落点，2026-12-10 起）
+
+每个 release 记录并验证一组**已证组合**，而不是"能起来就算"。随 §8.5 的发布步骤执行，
+每发一个版本在 Release 正文（或其附件）里落一行矩阵快照；维度与取值来源：
+
+| 维度 | 取值来源 | 判据 |
+|------|---------|------|
+| DSH 精确版本 | `docs/dev-plan-defect-remediation.md` 台账 / `scripts/dsh-targets.mjs --version-of <target>` | 与 tag 的后缀通道一致（`rc` ↔ `next`，`alpha` ↔ `alpha`） |
+| Node 支持范围 | `package.json` 的 `engines.node` + `scripts/prepare-harness.mjs` 的 `NODE_VERSION`（内置运行时钉住的版本） | 打包用的 Node 版本在 `engines` 声明带内 |
+| runtime target | `runtime-locks/primary-runtime.json`（URL / 版本 / sha256） | `prepare-primary-runtime --check` 全项齐备 |
+| 补丁适用性 | **真实检查**（CodeRabbit #39 追评）：`node scripts/check-patch-applicability.mjs --target=<该线钉住的 DSH 版本>`——`gate -- patch-applicability` 只跑脚本自检，不检本轮补丁（±20 行窗口） | clean 无 conflict、无 skip；漂移即停发重算。⚠️ 退出码 0 **不等于**零冲突（functional 层 conflict 单独汇总），必须读输出的逐条清单 |
+| 三平台启动/退出/更新/恢复 | Smoke workflow（`smoke.yml` 手动 dispatch） | 本轮 tag 三平台腿全绿。⚠️ Smoke 只覆盖**启动/退出**：更新（check→download→install）与崩溃恢复（注入→错误页→安全模式→普通模式）不在 Smoke 内，须按 `docs/recover-demo.md` 与更新页手工各走一遍并记录结果；Linux 的 GUI smoke 步骤带 `continue-on-error`，**必须**点开日志核对该步真实结论，绿了不算数 |
+| 通道独立验证 | rc 与 alpha **各自**的矩阵行 | 一条线的验证**不得**替另一条背书（§8.6 双线纪律） |
+
+矩阵**不新增自动门禁**（维度多数已是既有门禁 / Smoke 的产物，重复守卫只添噪声）；
+它要做的是把「这些门禁在本版本上跑过、结果如何」集中成一行可引用的事实——
+发布人按上表逐格核对后在 Release 正文登记，缺一格视为发布未完成。
+
+
 ### 8.1 版本号的唯一真源
 
 | 位置 | 角色 | 谁写 |

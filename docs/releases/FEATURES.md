@@ -3,7 +3,14 @@
 > **这是什么**：`docs/version-policy.md` §3.1「唯一权威链路」的**第 2 步**产物（Feature Log）。
 > 它把「上个 tag..HEAD」的提交**分类累积**下来，供第 3 步（Release Plan）判断「这一版该不该切、切什么类型」。
 >
-> **本轮标记**：next 单线推进轮（`0.2.2-rc.3.1`，运行时 `0.2.2-rc.1` → `0.2.2-rc.3`）。
+> **⚠️ 下方正文是上一轮（`0.2.2-rc.3.1` 轮）的历史留档，截至 2026-12-10 已过期**：此后
+> `next` 线又经 `0.2.2-rc.5.1`（运行时锚点现为 **`0.2.2-rc.5`**）、`alpha` 线经
+> `0.2.3-alpha.4.1`（锚点现为 **`0.2.3-alpha.4`**）两轮发布。**当前**基线（下一轮 Feature
+> Log 应从这两条起算）：`v0.2.2-rc.5.1` / `v0.2.3-alpha.4.1`，各含 7 / 6 条提交（含本轮
+> shell 视觉统一与 B2/B3 落地）。发下一版时按 §0.3 的命令**现算重写**本文件，不要续写
+> 上一轮的区间——基线表错一行，整份分类就全错。
+>
+> **本轮标记（历史）**：next 单线推进轮（`0.2.2-rc.3.1`，运行时 `0.2.2-rc.1` → `0.2.2-rc.3`）。
 > 上一轮（双线重锚轮 `0.2.2-rc.1.1` / `0.2.2-alpha.3.1`）的同类清单已随 git 历史留档
 > （24a58dc），本文件按「本轮」重写（§0.1 的基线因此前移）。
 
@@ -56,7 +63,7 @@ node scripts/dsh-targets.mjs --version-of alpha   # 0.2.2-alpha.3
 BASE=$(node scripts/changelog.mjs --print-baseline --version 0.2.2-rc.3.1)   # → v0.2.2-rc.1.1
 git log --oneline "$BASE..HEAD" | wc -l                                      # 10
 git log --format='%s' "$BASE..HEAD" | sed -E 's/^([a-zA-Z]+)(\([^)]*\))?!?:.*/\1/' | sort | uniq -c
-git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKING CHANGE' || echo 0
+git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKING[ -]CHANGE' || echo 0
 ```
 
 ---
@@ -81,7 +88,7 @@ git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKIN
 | # | 判据 | 命令 | 结果 |
 |---|---|---|---|
 | 1 | 区间内无 `type(scope)!:` 形态的提交 | 见 §0.3 第三条命令 | **0 命中** |
-| 2 | 区间内无 `BREAKING CHANGE:` 页脚 | 同上（同一 grep 的第二分支） | **0 命中** |
+| 2 | 区间内无破坏性变更页脚（`BREAKING CHANGE:` **或** `BREAKING-CHANGE:`——`conventional-commits.mjs::isBreakingFooter` 两种写法都认，上面的 grep 须与其一致） | 同上（同一 grep 的第二分支） | **0 命中** |
 | 3 | 无公开运行时接口被移除 | 区间内的 `fix` 均为既有行为的**修正与加固**（sync-upstream 的崩溃守卫 / 并发防线 / 台账锁所有权模型；补丁语义修复对齐两线）；`feat` 是**新增**的发布工具模式（`--advance-key`），不触碰任何公开命令 / IPC / HTTP 接口 | 0 |
 | 4 | 无用户可见的配置键被新增/移除 | 本轮**未**触碰 `plugins.updater.*`；`tauri.conf.json` 的 `version` 仍是 `"../package.json"` 继承写法 | 0 |
 

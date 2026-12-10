@@ -1,0 +1,240 @@
+
+# Local, self-hosted code-review stack for dsh-desktop.
+#
+# Profiles are deliberately split because this host has ~3 GB RAM free and no GPU:
+#   --profile sonar   SonarQube Community + Postgres (quality gate / dashboard)
+#   --profile scan    one-shot Semgrep CE scan -> .local-review/semgrep.sarif
+#   --profile ai      Ollama + PR-Agent polling server (comments on open PRs)
+# Never start `sonar` and `ai` together on this machine.
+
+services:
+  sonar-db:
+    image: docker.io/library/postgres:17
+    profiles: ["sonar"]
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar
+      POSTGRES_DB: sonar
+    volumes:
+      - sonar_db:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  sonarqube:
+    image: docker.io/library/sonarqube:community
+    profiles: ["sonar"]
+    depends_on:
+      sonar-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+      # Keep the JVMs small enough for an 11 GB / no-GPU workstation.
+      SONAR_WEB_JAVAOPTS: -Xms128m -Xmx512m
+      SONAR_CE_JAVAOPTS: -Xms128m -Xmx768m
+      SONAR_SEARCH_JAVAOPTS: -Xms256m -Xmx512m
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+    ulimits:
+      nofile:
+        soft: 131072
+        hard: 131072
+      nproc:
+        soft: 8192
+        hard: 8192
+    mem_limit: 2g
+    logging: *default-logging
+
+  sonar-scanner:
+    image: docker.io/sonarsource/sonar-scanner-cli:latest
+    profiles: ["sonar"]
+    depends_on:
+      - sonarqube
+    working_dir: /usr/src
+    volumes:
+      - ../..:/usr/src:ro
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      SONAR_TOKEN: ${SONAR_TOKEN:-}
+    # Run one-shot: docker compose --profile sonar run --rm sonar-scanner
+    command:
+      - -Dproject.settings=/usr/src/tools/local-review/sonar-project.properties
+    mem_limit: 1g
+    logging: *default-logging
+
+  semgrep:
+    image: docker.io/semgrep/semgrep:1.188.0
+    profiles: ["scan"]
+    working_dir: /src
+    entrypoint: []
+    command:
+      - semgrep
+      - scan
+      # `--config auto` refuses to run with --metrics=off; use explicit packs.
+      - --config
+      - p/rust
+      - --config
+      - p/typescript
+      - --config
+      - p/secrets
+      - --metrics=off
+      # --severity is an EXACT filter, not a minimum (CodeRabbit #39 follow-up):
+      # `WARNING` alone silently drops every ERROR rule — including rules inside
+      # p/secrets. Scan both severities; the scan is non-blocking anyway.
+      - --severity
+      - ERROR
+      - --severity
+      - WARNING
+      - --sarif
+      - --output
+      - /src/tools/local-review/.local-review/semgrep.sarif
+      - /src/crates
+      - /src/src-tauri/src
+      - /src/scripts
+      - /src/build
+    volumes:
+      # Scan targets are read-only (qodo #39-9): the scanner only needs to READ
+      # source; the SARIF output lands in a named volume mounted read-write at
+      # exactly the path it writes. The old `../..:/src` rw mount gave the
+      # image write access to the entire checkout.
+      - ../..:/src:ro
+      - ./.local-review:/src/tools/local-review/.local-review
+      - semgrep_cache:/root/.cache/semgrep
+    environment:
+      # Podman injects the host's http_proxy/https_proxy into containers, where
+      # 127.0.0.1:7890 is the container itself, not the host proxy. Direct
+      # egress works here, so clear them for the rule-registry fetch.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "*"
+      no_proxy: "*"
+    mem_limit: 2g
+    logging: *default-logging
+
+  pr-agent:
+    # Default AI reviewer: use the Magpie relay already running on the host.
+    # Polling build => no inbound webhook / tunnel needed.
+    #
+    # network_mode: host is required because Magpie listens on 127.0.0.1:3425
+    # only. On Linux Docker this lets the container reach that loopback socket;
+    # Docker Desktop on macOS/Windows cannot, so the local-Ollama profile below
+    # remains the fallback there.
+    # ⚠️ Documented trade-off (qodo #39-10): host networking gives this
+    # third-party image reach to ALL loopback services on the host, not just the
+    # relay. Accepted for this machine-local tool stack; do not copy this
+    # pattern into anything that ships.
+    image: docker.io/pragent/pr-agent:0.51.0-github_polling
+    profiles: ["ai"]
+    network_mode: host
+    environment:
+      GITHUB__DEPLOYMENT_TYPE: user
+      GITHUB__POLLING_REPOSITORIES: ${PR_AGENT_REPOS:-}
+      GITHUB__USER_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB__POLLING_INTERVAL_SECONDS: ${PR_AGENT_POLL_SECONDS:-600}
+      CONFIG__GIT_PROVIDER: github
+      # Magpie speaks Anthropic Messages. LiteLLM (inside PR-Agent) routes the
+      # anthropic/ prefix to this base URL and sends x-api-key.
+      ANTHROPIC_API_BASE: ${MAGPIE_API_BASE:-http://127.0.0.1:3425}
+      ANTHROPIC_API_KEY: ${MAGPIE_API_KEY:-}
+      CONFIG__MODEL: anthropic/${MAGPIE_MODEL:-auto/deepseek-v4.1-flash-1017}
+      # Prompt budget, not an output cap. 16000 was too small for a 47-file PR:
+      # PR-Agent prunes the diff, then `require_input_capacity()` finds the fixed
+      # prompt (instructions + repo context) alone exceeds the window and every
+      # attempt dies with "The required prompt leaves no input capacity" — which
+      # looks like a model failure but is a budget misconfiguration. Magpie
+      # reports ~1M context for this model; 200k fits normal PRs without pruning.
+      CONFIG__CUSTOM_MODEL_MAX_TOKENS: "200000"
+      CONFIG__MAX_MODEL_TOKENS: "200000"
+      CONFIG__TEMPERATURE: "0"
+      CONFIG__TIMEOUT: "600"
+      # Per model call (not the whole review). Default 120s is too short for a
+      # >400k-token prompt: LiteLLM times out before the first token arrives.
+      CONFIG__AI_TIMEOUT: "600"
+      # Keep loopback off any host/Docker-injected proxy: Magpie is local, and a
+      # SOCKS all_proxy makes httpx fail with "socksio not installed".
+      NO_PROXY: 127.0.0.1,localhost
+      no_proxy: 127.0.0.1,localhost
+      PR_REVIEWER__REQUIRE_SCORE_REVIEW: "false"
+      PR_REVIEWER__REQUIRE_TESTS_REVIEW: "false"
+      PR_CODE_SUGGESTIONS__NUM_CODE_SUGGESTIONS: "2"
+    mem_limit: 1g
+    logging: *default-logging
+
+  # Fallback only: local Ollama. Not needed when Magpie is available.
+  ollama:
+    image: docker.io/ollama/ollama:0.12.11
+    profiles: ["ai-local"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging: *default-logging
+
+  ollama-pull:
+    image: docker.io/ollama/ollama:0.12.11
+    profiles: ["ai-local"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${OLLAMA_MODEL:-qwen2.5-coder:3b}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    mem_limit: 1g
+    logging: *default-logging
+
+  pr-agent-local:
+    image: docker.io/pragent/pr-agent:0.51.0-github_polling
+    profiles: ["ai-local"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      GITHUB__DEPLOYMENT_TYPE: user
+      GITHUB__POLLING_REPOSITORIES: ${PR_AGENT_REPOS:-}
+      GITHUB__USER_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB__POLLING_INTERVAL_SECONDS: ${PR_AGENT_POLL_SECONDS:-600}
+      CONFIG__GIT_PROVIDER: github
+      OPENAI__API_BASE: http://ollama:11434/v1
+      OPENAI__KEY: ollama
+      CONFIG__MODEL: openai/${OLLAMA_MODEL:-qwen2.5-coder:3b}
+      CONFIG__CUSTOM_MODEL_MAX_TOKENS: "8192"
+      CONFIG__MAX_MODEL_TOKENS: "8192"
+      CONFIG__TEMPERATURE: "0"
+      CONFIG__TIMEOUT: "600"
+      PR_REVIEWER__REQUIRE_SCORE_REVIEW: "false"
+      PR_REVIEWER__REQUIRE_TESTS_REVIEW: "false"
+      PR_CODE_SUGGESTIONS__NUM_CODE_SUGGESTIONS: "2"
+    mem_limit: 1g
+    logging: *default-logging
+
+volumes:
+  sonar_db:
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:
+  semgrep_cache:
+  ollama_models:

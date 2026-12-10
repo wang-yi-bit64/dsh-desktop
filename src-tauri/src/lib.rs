@@ -9,6 +9,7 @@
 //! * 安全边界（INV-2）：harness 页面没有 remote capability，调用不了任何
 //!   宿主命令；本地静态页的命令也有 origin 守卫双重校验。
 
+mod autostart;
 mod commands;
 mod cookies;
 mod feedback;
@@ -38,6 +39,62 @@ use navigation::{decide_navigation, NavigationDecision};
 use state::{AppState, HarnessSupervisor};
 
 use dsh_host::launch::LauncherConfig;
+
+/// 冷启动 profile 判定：标记在且安全 profile 已就绪 ⇒ `Some(SAFE_MODE_PROFILE)`；
+/// 标记不在 ⇒ `None`（普通启动，无副作用）；标记在但落盘失败 ⇒ **`None` +
+/// 保留标记**（普通启动，但失败原因留在三处可观察面）。
+///
+/// # 为什么存在（B3-0，2026-12-10）
+///
+/// 三个交互入口（菜单 / 错误页 / 恢复页）都先 [`dsh_host::safe_mode::ensure_safe_mode_profile`]
+/// 再启动，唯独冷启动分支此前漏了——而冷启动恰是「上次进了安全模式、这次开机」的
+/// **必经路径**。实测：`.safe-mode` 在、`profiles/desktop-safe-mode/` 缺（用户手动清了
+/// profiles，或当时落盘失败但标记已写）时，Harness 报
+/// `profile "desktop-safe-mode" does not exist` 退出码 8（无头 CLI 等价路径复现）。
+///
+/// # 判定与回落纪律
+///
+/// * 标记不存在 ⇒ 普通启动（不建 profile——普通用户不该凭空多出一个安全目录）。
+/// * 标记在：**先落盘 profile 再启动**。`ensure_safe_mode_profile` 是幂等的
+///   （`write_if_changed`），常规路径只是一次存在性检查 + 可能的补建。
+/// * 落盘失败 ⇒ 回落普通启动。安全模式是恢复路径，宁可多给一次机会，也不让应用
+///   起不来——与 `safe_mode_requested` 对「标记不可读」的取向是同一件事的两面。
+///   **回落必须可见**（qodo #39-5）：用户明确请求过安全模式，静默跳过 = 「点了
+///   4 次安全模式每次都被悄悄撤销」那个原始事故的变体。因此失败时 (a) 记
+///   `log::error`（诊断包可见），(b) **保留标记不删**——本次没成，但下一次
+///   冷启动（或用户重启）仍会尝试进安全模式；删标记等于替用户放弃恢复请求。
+///   (c) 调用方在启动后把回落事实写进桌面日志缓冲（`push_desktop`），splash /
+///   日志页都能看到。不做模态弹窗：应用刚起来就弹窗会打断正常启动流程，
+///   且该失败在**下一次**冷启动自愈的概率很高（临时性的写盘故障）。
+///
+/// 返回 profile 名而不是布尔，调用方（`run` 的启动分支）直接把它交给
+/// `start_in_safe_mode` 的语义；`Some`/`None` 同时就是「是否要记安全模式启动日志」
+/// 的判据，避免两处各写一份 if。
+fn cold_start_profile(dsh_home: &std::path::Path) -> Option<&'static str> {
+    if !dsh_host::safe_mode::safe_mode_requested(dsh_home) {
+        return None;
+    }
+    log::info!(
+        "safe-mode marker present at {} — starting Harness with profile '{}'",
+        dsh_host::safe_mode::safe_mode_marker_path(dsh_home).display(),
+        dsh_host::safe_mode::SAFE_MODE_PROFILE
+    );
+    match dsh_host::safe_mode::ensure_safe_mode_profile(dsh_home) {
+        Ok(directory) => {
+            log::info!("safe-mode profile ready at {}", directory.display());
+            Some(dsh_host::safe_mode::SAFE_MODE_PROFILE)
+        }
+        Err(error) => {
+            // 三处可见面：error 日志（诊断包）+ 标记保留（下次冷启动重试）+
+            // 返回值以外的回落事实由调用方写进桌面日志缓冲。标记**刻意不删**。
+            log::error!(
+                "cannot materialise the safe-mode profile ({error}); falling back to a normal start \
+                 this launch — the safe-mode request is kept and the next start will retry"
+            );
+            None
+        }
+    }
+}
 
 /// 应用入口。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -72,6 +129,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // 退出确认模态框（退出守卫：有会话在跑时「退出 / 取消」）。
         .plugin(tauri_plugin_dialog::init())
+        // 开机自启动（批次 0.2-B2，**默认关**）：插件注册零副作用——只有显式
+        // `enable` 才写系统注册项。调用面刻意不走插件的 JS 命令（那需要在
+        // capability 里放行 `autostart:default`），由 `autostart` 模块 Rust 直调
+        // 管理器；应用菜单的切换项是唯一入口。
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
 
@@ -129,6 +191,13 @@ pub fn run() {
                         // 行，以及 Harness 侧边栏里的页内指示器。少刷一个就会出现
                         // 「菜单说已连接、页面说没连接」的自相矛盾。
                         harness_ui::push_phone_status(&app, connected);
+                        // B3-1：同一推送纪律的另一半——安全模式横幅。翻转点顺手推
+                        // 一次（幂等）：横幅的事实来源只在启动/停止时变化，但多推
+                        // 一次的成本只是一次 `eval`，能补上可能错过的窗口。
+                        harness_ui::push_safe_mode_status(
+                            &app,
+                            harness_ui::current_safe_mode(&app),
+                        );
                         let snapshot = state.mobile.snapshot().await;
                         menu::refresh_bridge_status(&app, &snapshot);
                     });
@@ -188,6 +257,12 @@ pub fn run() {
                         };
                         let snapshot = state.mobile.snapshot().await;
                         harness_ui::push_phone_status(&app, snapshot.connected);
+                        // B3-1：每次导航后补推横幅（eval 只作用于当前文档，导航会
+                        // 把上一次的推送抹掉——与手机指示器补推是同一个理由）。
+                        harness_ui::push_safe_mode_status(
+                            &app,
+                            harness_ui::current_safe_mode(&app),
+                        );
                     });
                 }
             })
@@ -261,13 +336,7 @@ pub fn run() {
             let start_supervisor = Arc::clone(&supervisor);
             let start_layout = layout.clone();
             tauri::async_runtime::spawn(async move {
-                if dsh_host::safe_mode::safe_mode_requested(&start_layout.dsh_home) {
-                    log::info!(
-                        "safe-mode marker present at {} — starting Harness with profile '{}'",
-                        dsh_host::safe_mode::safe_mode_marker_path(&start_layout.dsh_home)
-                            .display(),
-                        dsh_host::safe_mode::SAFE_MODE_PROFILE
-                    );
+                if cold_start_profile(&start_layout.dsh_home).is_some() {
                     start_supervisor.start_in_safe_mode().await;
                 } else {
                     start_supervisor.start().await;
@@ -375,4 +444,98 @@ fn spawn_shutdown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         shutdown(&handle).await;
     });
+}
+
+#[cfg(test)]
+mod cold_start_profile_tests {
+    use super::cold_start_profile;
+    use dsh_host::safe_mode::{
+        clear_safe_mode_request, ensure_safe_mode_profile, persist_safe_mode_request,
+        safe_mode_marker_path, SAFE_MODE_PROFILE,
+    };
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// 并行测试各自的临时 `dsh_home`（原子计数保证唯一，勿用共享固定名）。
+    fn scratch(tag: &str) -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "dsh-cold-start-{}-{}-{}",
+            tag,
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// B3-0 主判据：标记在、profile 目录**不存在** ⇒ 判定必须返回安全 profile，
+    /// 且副作用是 profile 被补建（否则 Harness 以退出码 8 报
+    /// `profile "desktop-safe-mode" does not exist`）。
+    ///
+    /// 可证伪：去掉 `cold_start_profile` 里的 `ensure_safe_mode_profile`，本测试
+    /// 第二条断言（profiles 目录出现）立即变红——而 marker-only 判定仍会让
+    /// 上游启动失败，这正是 B3-0 要防的回归。
+    #[test]
+    fn marker_without_profile_materialises_profile_and_selects_safe_mode() {
+        let home = scratch("materialise");
+        persist_safe_mode_request(&home).expect("标记应可写入");
+        assert!(
+            !home.join("profiles").join(SAFE_MODE_PROFILE).exists(),
+            "前置：profile 目录尚未存在（B3-0 复现条件）"
+        );
+
+        assert_eq!(cold_start_profile(&home), Some(SAFE_MODE_PROFILE));
+
+        let profile_dir = home.join("profiles").join(SAFE_MODE_PROFILE);
+        assert!(
+            profile_dir.join("package.json").exists(),
+            "冷启动判定应补建安全 profile（缺它 ⇒ Harness 退出码 8）"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// 标记不在 ⇒ 普通启动，且**不**产生 profile 目录（普通用户不该凭空多出
+    /// 一个安全目录——副作用只属于恢复路径）。
+    #[test]
+    fn no_marker_means_normal_start_and_no_profile_side_effect() {
+        let home = scratch("no-marker");
+        assert_eq!(cold_start_profile(&home), None);
+        assert!(!home.join("profiles").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// 落盘失败 ⇒ 回落普通启动（`None`），不得让应用起不来。
+    ///
+    /// 失败注入：把 `profiles` 的父路径做成一个**文件**——`create_dir_all`
+    /// 必然失败，且不依赖 root/只读目录这类沙箱里不可靠的条件。
+    #[test]
+    fn profile_materialisation_failure_falls_back_to_normal_start() {
+        let home = scratch("fallback");
+        persist_safe_mode_request(&home).expect("标记应可写入");
+        // `profiles` 位置放一个普通文件 ⇒ `create_dir_all(profiles/desktop-safe-mode)`
+        // 以 ENOTDIR 失败，等效于「磁盘坏 / 权限丢」这类真实落盘故障。
+        std::fs::write(home.join("profiles"), b"not a directory").unwrap();
+
+        assert_eq!(
+            cold_start_profile(&home),
+            None,
+            "安全 profile 落盘失败必须回落普通启动（恢复路径宁多给一次机会）"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// 既有语义不回归：正常写入的标记幂等可清；清理后判定回普通。
+    /// （`clear_safe_mode_request` 是普通模式出口的唯一依据，这里一并守护。）
+    #[test]
+    fn cleared_marker_returns_to_normal_start() {
+        let home = scratch("clear");
+        persist_safe_mode_request(&home).unwrap();
+        assert!(safe_mode_marker_path(&home).exists());
+        ensure_safe_mode_profile(&home).unwrap();
+        clear_safe_mode_request(&home).unwrap();
+        assert_eq!(cold_start_profile(&home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
