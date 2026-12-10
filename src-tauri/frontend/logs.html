@@ -9,22 +9,46 @@
     />
     <title>DSH Desktop · Logs</title>
     <style>
+      /* 壳层共享 token（与 error.html / updates.html 同源）。日志页曾是深色单页，
+         现跟随系统明暗：浅色下白底深字，深色下回到启动屏的海军蓝画布。 */
       :root {
         color-scheme: light dark;
-        --bg: #0c1426;
-        --panel: #1c1c1f;
-        --line: #2e2e33;
-        --ink: #e8e8ea;
-        --muted: #9a9aa2;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --bg: #f5f6fa;
+        --surface: #ffffff;
+        --ink: #191d28;
+        --muted: #62697a;
+        --line: #dfe3ec;
+        --hover: rgba(25, 29, 40, 0.06);
+        --selected: rgba(77, 107, 254, 0.1);
         --accent: #4d6bfe;
-        font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --warn-ink: #8a5a00;
+        --warn-bg: rgba(255, 176, 32, 0.16);
+        --danger-ink: #b3261e;
+        --danger-bg: rgba(179, 38, 30, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c1426;
+          --surface: #16203a;
+          --ink: #eef1f7;
+          --muted: #9aa3b5;
+          --line: #26314d;
+          --hover: rgba(255, 255, 255, 0.06);
+          --selected: rgba(125, 151, 255, 0.14);
+          --accent: #4d6bfe;
+          --warn-ink: #ffd08a;
+          --warn-bg: rgba(255, 176, 32, 0.14);
+          --danger-ink: #fca5a5;
+          --danger-bg: rgba(220, 38, 38, 0.12);
+        }
       }
       * { box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; }
       body { display: flex; flex-direction: column; color: var(--ink); background: var(--bg); }
       header {
         display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-        padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+        padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
       }
       h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
       .spacer { flex: 1 1 auto; }
@@ -33,14 +57,17 @@
         min-height: 30px; padding: 5px 12px; border: 1px solid transparent; border-radius: 8px;
         color: var(--muted); background: transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
       }
-      .tab:hover { color: var(--ink); background: rgba(255,255,255,.06); }
-      .tab[aria-selected="true"] { color: var(--ink); background: rgba(255,255,255,.10); border-color: var(--line); }
+      .tab:hover { color: var(--ink); background: var(--hover); }
+      .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .tab[aria-selected="true"] { color: var(--ink); background: var(--selected); border-color: var(--line); }
       .action {
         min-height: 30px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px;
         color: var(--ink); background: transparent; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
       }
-      .action:hover { background: rgba(255,255,255,.06); }
+      .action:hover { color: var(--accent); border-color: var(--accent); }
+      .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       .action.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+      .action.primary:hover { background: #3e5de7; color: #fff; border-color: #3e5de7; }
       .action[disabled] { opacity: .55; cursor: default; }
       .meta {
         display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -49,15 +76,15 @@
       }
       .flag {
         padding: 2px 8px; border-radius: 999px; font-weight: 650;
-        color: #ffd08a; background: rgba(255,176,32,.14);
+        color: var(--warn-ink); background: var(--warn-bg);
       }
       .flag.hidden { display: none; }
-      .notice { margin: 0; padding: 8px 16px; color: #fca5a5; background: rgba(220,38,38,.12); font-size: 12px; }
+      .notice { margin: 0; padding: 8px 16px; color: var(--danger-ink); background: var(--danger-bg); font-size: 12px; }
       .notice[hidden] { display: none; }
       main { flex: 1 1 auto; overflow: auto; }
       pre {
         margin: 0; padding: 12px 16px;
-        font: 12px/1.55 Consolas, "Courier New", ui-monospace, monospace;
+        font: 12px/1.55 ui-monospace, Consolas, "Courier New", monospace;
         white-space: pre-wrap; word-break: break-word;
       }
       .empty { padding: 40px 16px; color: var(--muted); text-align: center; font-size: 13px; }
