@@ -137,7 +137,8 @@ services:
       CONFIG__GIT_PROVIDER: github
       # Magpie speaks Anthropic Messages. LiteLLM (inside PR-Agent) routes the
       # anthropic/ prefix to this base URL and sends x-api-key.
-      ANTHROPIC_API_BASE: ${MAGPIE_API_BASE:-http://127.0.0.1:3425}
+      # Fixed loopback endpoint: the relay key must never be sent off-host.
+      ANTHROPIC_API_BASE: http://127.0.0.1:3425
       ANTHROPIC_API_KEY: ${MAGPIE_API_KEY:-}
       CONFIG__MODEL: anthropic/${MAGPIE_MODEL:-auto/deepseek-v4.1-flash-1017}
       # Prompt budget, not an output cap. 16000 was too small for a 47-file PR:

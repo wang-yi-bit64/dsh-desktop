@@ -7,6 +7,11 @@ ensure_env
 
 BASE="$(envval MAGPIE_API_BASE)"
 BASE="${BASE:-http://127.0.0.1:3425}"
+# The imported key must never leave this host: only loopback origins are allowed.
+if ! [[ "$BASE" =~ ^https?://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[^[:space:]]*)?$ ]]; then
+  echo "MAGPIE_API_BASE must be a loopback origin (127.0.0.1, localhost or [::1]); got: ${BASE}" >&2
+  exit 1
+fi
 MODEL="$(envval MAGPIE_MODEL)"
 MODEL="${MODEL:-auto/deepseek-v4.1-flash-1017}"
 
@@ -30,7 +35,7 @@ if [[ -z "$KEY" ]]; then
   exit 1
 fi
 
-CODE="$(curl -s -o /tmp/magpie-local-review-probe.json -w '%{http_code}' \
+CODE="$(curl -s --noproxy '*' -o /tmp/magpie-local-review-probe.json -w '%{http_code}' \
   -X POST "${BASE%/}/v1/messages" \
   -H "x-api-key: ${KEY}" \
   -H 'content-type: application/json' \
