@@ -93,6 +93,11 @@ services:
       - --config
       - p/secrets
       - --metrics=off
+      # --severity is an EXACT filter, not a minimum (CodeRabbit #39 follow-up):
+      # `WARNING` alone silently drops every ERROR rule — including rules inside
+      # p/secrets. Scan both severities; the scan is non-blocking anyway.
+      - --severity
+      - ERROR
       - --severity
       - WARNING
       - --sarif
@@ -174,7 +179,7 @@ services:
 
   # Fallback only: local Ollama. Not needed when Magpie is available.
   ollama:
-    image: docker.io/ollama/ollama:0.40.22
+    image: docker.io/ollama/ollama:0.12.11
     profiles: ["ai-local"]
     ports:
       - "127.0.0.1:11434:11434"
@@ -189,7 +194,7 @@ services:
     logging: *default-logging
 
   ollama-pull:
-    image: docker.io/ollama/ollama:0.40.22
+    image: docker.io/ollama/ollama:0.12.11
     profiles: ["ai-local"]
     depends_on:
       ollama:

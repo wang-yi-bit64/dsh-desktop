@@ -158,6 +158,10 @@ PR_AGENT_I_UNDERSTAND=1 ./up-ai-local.sh   # profile ai-local，Ollama + 3B 模�
    podman info --format '{{.Store.GraphRoot}} {{.Store.GraphDriverName}}'
    ```
    已有镜像可先 `podman save -o /srv/.../x.tar <image>`，迁完再 `podman load -i`。
+   ⚠️ **命名卷不随 save/load 走**（CodeRabbit #39 追评）：本栈的 Sonar 数据库在
+   默认命名卷（`~/.local/share/containers/storage/volumes/`），`podman save/load`
+   只搬镜像。若卷里有要保留的数据，先 `podman volume ls` 确认、`podman volume export`
+   备份、迁完验证可读，再执行删除——**新 storage 里没有旧数据就跳过删除**。
    旧 storage 里的文件属于 subuid，普通 `rm -rf` 删不掉，用：
    ```bash
    podman unshare rm -rf ~/.local/share/containers/storage

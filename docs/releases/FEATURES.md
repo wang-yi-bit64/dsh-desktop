@@ -63,7 +63,7 @@ node scripts/dsh-targets.mjs --version-of alpha   # 0.2.2-alpha.3
 BASE=$(node scripts/changelog.mjs --print-baseline --version 0.2.2-rc.3.1)   # → v0.2.2-rc.1.1
 git log --oneline "$BASE..HEAD" | wc -l                                      # 10
 git log --format='%s' "$BASE..HEAD" | sed -E 's/^([a-zA-Z]+)(\([^)]*\))?!?:.*/\1/' | sort | uniq -c
-git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKING CHANGE' || echo 0
+git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKING[ -]CHANGE' || echo 0
 ```
 
 ---
@@ -88,7 +88,7 @@ git log --format='%s%n%b' "$BASE..HEAD" | grep -cE '[a-z]+(\([^)]*\))?!:|BREAKIN
 | # | 判据 | 命令 | 结果 |
 |---|---|---|---|
 | 1 | 区间内无 `type(scope)!:` 形态的提交 | 见 §0.3 第三条命令 | **0 命中** |
-| 2 | 区间内无 `BREAKING CHANGE:` 页脚 | 同上（同一 grep 的第二分支） | **0 命中** |
+| 2 | 区间内无破坏性变更页脚（`BREAKING CHANGE:` **或** `BREAKING-CHANGE:`——`conventional-commits.mjs::isBreakingFooter` 两种写法都认，上面的 grep 须与其一致） | 同上（同一 grep 的第二分支） | **0 命中** |
 | 3 | 无公开运行时接口被移除 | 区间内的 `fix` 均为既有行为的**修正与加固**（sync-upstream 的崩溃守卫 / 并发防线 / 台账锁所有权模型；补丁语义修复对齐两线）；`feat` 是**新增**的发布工具模式（`--advance-key`），不触碰任何公开命令 / IPC / HTTP 接口 | 0 |
 | 4 | 无用户可见的配置键被新增/移除 | 本轮**未**触碰 `plugins.updater.*`；`tauri.conf.json` 的 `version` 仍是 `"../package.json"` 继承写法 | 0 |
 
