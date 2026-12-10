@@ -180,11 +180,9 @@ fn create_inner(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::<Wry>::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("DSH Desktop")
-        // 菜单事件走**与应用菜单同一条**分发路径（`crate::menu::handle_menu_event`），
-        // 因此托盘菜单的每一项与同名应用菜单项行为逐字一致。
-        .on_menu_event(|app, event| {
-            crate::menu::handle_menu_event(app, event.id().as_ref());
-        })
+        // 菜单事件**不**在这里再挂监听：应用级 `on_menu_event`（`lib.rs`）已经会收到
+        // 托盘菜单的事件并分发到 `crate::menu::handle_menu_event`。这里再挂一份会让
+        // 每次点击被执行两次（例如开机自启切换会写两次、退出会触发两次普通模式重启）。
         .on_tray_icon_event(|tray, event| {
             // 只认「左键抬起」：按下事件会与随之而来的菜单/拖拽重复触发，
             // 抬起才是用户意图明确的那一刻。
