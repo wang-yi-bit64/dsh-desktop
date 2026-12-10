@@ -37,7 +37,9 @@
 //! origin 自我早退（见其文件注释），而 [`phone_status_script`] 生成的调用带
 //! `&&` 守卫，因此在没有注入过的页面里 eval 是**空操作**，不会抛错。
 
-use tauri::{AppHandle, Runtime};
+use std::sync::Arc;
+
+use tauri::{AppHandle, Manager, Runtime};
 
 /// 注入脚本本体（编译期内嵌，不依赖运行时资源树）。
 ///
@@ -63,6 +65,53 @@ pub const GLOBAL_KEY: &str = "__dshDesktopPhone";
 /// 可直接交给 `webview.eval()` 的 JS 片段。
 pub fn phone_status_script(connected: bool) -> String {
     format!("window.{GLOBAL_KEY}&&window.{GLOBAL_KEY}.setStatus({connected});")
+}
+
+/// 生成一次「安全模式横幅」推送脚本（批次 B3-1）。
+///
+/// 与 [`phone_status_script`] 同一纪律：`&&` 守卫 + 单向 `eval`。事实来源是
+/// **壳层已知状态**（`start_with_profile` 的 profile 参数，存于
+/// `SupervisorInner::profile`），页面不轮询、不回连。
+///
+/// # 参数
+///
+/// * `safe_mode` — 本次启动是否为安全模式 profile。
+///
+/// # 返回值
+///
+/// 可直接交给 `webview.eval()` 的 JS 片段。
+pub fn safe_mode_script(safe_mode: bool) -> String {
+    format!("window.{GLOBAL_KEY}&&window.{GLOBAL_KEY}.setSafeMode({safe_mode});")
+}
+
+/// 把安全模式横幅状态推给 Harness 页面。
+///
+/// 推送时机与 [`push_phone_status`] 完全一致（连接翻转 / 页面加载完成各自的
+/// 调用点），失败只记日志不上抛——横幅是**可见性**设施，不是恢复路径，
+/// 推送失败不能影响任何真实动作。
+///
+/// # 参数
+///
+/// * `app` — 应用句柄。
+/// * `safe_mode` — 本次启动是否为安全模式 profile。
+pub fn push_safe_mode_status<R: Runtime>(app: &AppHandle<R>, safe_mode: bool) {
+    let Some(webview) = crate::window::main_window(app) else {
+        return;
+    };
+    if let Err(error) = webview.eval(safe_mode_script(safe_mode)) {
+        log::debug!("safe-mode banner push skipped (page not ready): {error}");
+    }
+}
+
+/// 读取当前 supervisor 的安全模式状态。
+///
+/// 状态不存在（应用未初始化完毕）按「普通模式」处理——横幅默认不渲染，
+/// 与 `SupervisorInner::profile` 缺省 `None` 一致。
+pub fn current_safe_mode<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(state) = app.try_state::<Arc<crate::state::AppState>>() else {
+        return false;
+    };
+    state.supervisor.is_safe_mode()
 }
 
 /// 把手机桥连接状态推给 Harness 页面。
@@ -106,6 +155,33 @@ mod tests {
         assert!(
             script.starts_with("window.__dshDesktopPhone&&"),
             "guard must come first: {script}"
+        );
+    }
+
+    #[test]
+    fn safe_mode_script_calls_the_banner_entry_point() {
+        let script = safe_mode_script(true);
+        assert!(
+            script.contains(GLOBAL_KEY),
+            "must target the injected global"
+        );
+        assert!(
+            script.contains("setSafeMode(true)"),
+            "must carry the payload: {script}"
+        );
+        assert!(
+            script.starts_with("window.__dshDesktopPhone&&"),
+            "guard must come first: {script}"
+        );
+    }
+
+    #[test]
+    fn injected_script_exposes_set_safe_mode() {
+        // B3-1 的链路拼装：Rust 推送入口（safe_mode_script）与注入脚本暴露的
+        // 入口（setSafeMode）必须同名同在——只测一半等于没测。
+        assert!(
+            INJECT_SCRIPT.contains("setSafeMode"),
+            "embedded script must expose the setSafeMode entry the shell calls"
         );
     }
 

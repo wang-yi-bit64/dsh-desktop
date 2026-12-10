@@ -46,9 +46,9 @@ use tauri::{AppHandle, Manager, Runtime, Wry};
 
 use crate::menu::{
     MENU_ID_APP_QUIT, MENU_ID_FEEDBACK_OPEN, MENU_ID_HARNESS_EXPORT_DIAGNOSTICS,
-    MENU_ID_HARNESS_RESTART, MENU_ID_HARNESS_SAFE_MODE, MENU_ID_HARNESS_VIEW_LOG,
-    MENU_ID_MOBILE_PAIR, MENU_ID_MOBILE_STOP, MENU_ID_UPDATES_CHECK, MOBILE_STATUS_ID,
-    PHONE_SUBMENU_ID,
+    MENU_ID_HARNESS_NORMAL_MODE, MENU_ID_HARNESS_RESTART, MENU_ID_HARNESS_SAFE_MODE,
+    MENU_ID_HARNESS_VIEW_LOG, MENU_ID_MOBILE_PAIR, MENU_ID_MOBILE_STOP, MENU_ID_UPDATES_CHECK,
+    MOBILE_STATUS_ID, PHONE_SUBMENU_ID,
 };
 use crate::state::{AppState, HarnessPhase, STATUS_EVENT};
 use crate::window;
@@ -241,7 +241,11 @@ pub type TrayMenuHandles = (
 /// 1. 首项是 Harness 状态行——窗口藏起来之后，这是唯一能看见进度的落点；
 /// 2. 有「Show Window」（[`TRAY_SHOW_ID`]）——窗口藏起来之后才需要它，而且在
 ///    Linux 上它是**唯一**的唤回入口（那里没有点击事件）；
-/// 3. `Phone` 子菜单保留（配对 / 停桥要在窗口藏起来时也能用）。
+/// 3. `Phone` 子菜单保留（配对 / 停桥要在窗口藏起来时也能用）；
+/// 4. Harness 组里补「以普通模式重启」（批次 B3-2）：关窗驻留后托盘是主要操作面，
+///    安全模式的**出口**不能只在应用菜单里——否则窗口一藏，退出安全模式就没有
+///    任何可达路径。id 与处理器都与应用菜单同一份（[`crate::menu::handle_menu_event`]），
+///    E7 门禁自动覆盖。
 pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
     let lang = crate::i18n::of(app);
     // id → 文案与应用菜单同一产地（i18n::item_label）：同一 id 两处必须同文案。
@@ -260,6 +264,13 @@ pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
     let safe_mode =
         MenuItemBuilder::with_id(MENU_ID_HARNESS_SAFE_MODE, label(MENU_ID_HARNESS_SAFE_MODE))
             .build(app)?;
+    // B3-2：安全模式的托盘出口。与应用菜单共用 [`MENU_ID_HARNESS_NORMAL_MODE`]，
+    // 文案同出 [`crate::i18n::item_label`]（该 id 早已双语登记）。
+    let normal_mode = MenuItemBuilder::with_id(
+        MENU_ID_HARNESS_NORMAL_MODE,
+        label(MENU_ID_HARNESS_NORMAL_MODE),
+    )
+    .build(app)?;
     let view_log =
         MenuItemBuilder::with_id(MENU_ID_HARNESS_VIEW_LOG, label(MENU_ID_HARNESS_VIEW_LOG))
             .build(app)?;
@@ -313,6 +324,7 @@ pub fn build_tray_menu(app: &AppHandle) -> tauri::Result<TrayMenuHandles> {
         .separator()
         .item(&restart)
         .item(&safe_mode)
+        .item(&normal_mode)
         .separator()
         .item(&view_log)
         .item(&export_diagnostics)

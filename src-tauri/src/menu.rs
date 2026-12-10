@@ -96,6 +96,9 @@ pub const MENU_ID_UPDATES_CHECK: &str = "updates-check";
 pub const MENU_ID_FEEDBACK_OPEN: &str = "feedback-open";
 /// 切换主窗口开发者工具（打包版同样可用；仅应用菜单，不进托盘）。
 pub const MENU_ID_DEVTOOLS_TOGGLE: &str = "devtools-toggle";
+/// 切换开机自启动（批次 0.2-B2；仅应用菜单——托盘第二级菜单里塞设置项会挤占
+/// 常驻操作面）。**默认关**：自启动是用户显式选择，不是安装默认。
+pub const MENU_ID_APP_AUTOSTART: &str = "app-autostart";
 /// 退出应用。
 pub const MENU_ID_APP_QUIT: &str = "app-quit";
 
@@ -167,6 +170,15 @@ pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri:
     // issue 模板才知道该带什么。
     let feedback =
         MenuItemBuilder::with_id(MENU_ID_FEEDBACK_OPEN, label(MENU_ID_FEEDBACK_OPEN)).build(app)?;
+    // 开机自启动（批次 0.2-B2）。文案不是 `label()` 的静态值，而是按**当前注册
+    // 状态**动态渲染（`autostart_label`）：菜单是打开时点建快照，状态翻转由
+    // 点击处理器在动作成功后同步改写本项文案。插件未就绪（理论上只在测试环境）
+    // 时回落静态基线文案。
+    let autostart = MenuItemBuilder::with_id(
+        MENU_ID_APP_AUTOSTART,
+        crate::autostart::toggle_label(lang, crate::autostart::is_enabled(app)),
+    )
+    .build(app)?;
     let quit = MenuItemBuilder::with_id(MENU_ID_APP_QUIT, label(MENU_ID_APP_QUIT)).build(app)?;
     // 排障入口：打包版也能开 DevTools（依赖 tauri 的 `devtools` feature）。
     // 加速键用 CmdOrCtrl+Alt+I：macOS 即 ⌘⌥I；Windows 上 WebView2 自带的
@@ -199,6 +211,8 @@ pub fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri:
     let app_submenu = SubmenuBuilder::new(app, app_title)
         .item(&check_updates)
         .item(&feedback)
+        .separator()
+        .item(&autostart)
         .separator()
         .item(&quit)
         .build()?;
@@ -291,6 +305,11 @@ pub fn handle_menu_event<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) {
         // 同理不依赖应用状态：Harness 起不来时恰恰最需要 DevTools。
         if id == MENU_ID_DEVTOOLS_TOGGLE {
             crate::window::toggle_devtools(&app);
+            return;
+        }
+        // 自启动切换（批次 0.2-B2）也不依赖 Harness 状态：它是应用级偏好。
+        if id == MENU_ID_APP_AUTOSTART {
+            crate::autostart::toggle(&app).await;
             return;
         }
         let Some(state) = app.try_state::<std::sync::Arc<AppState>>() else {

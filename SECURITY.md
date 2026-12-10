@@ -11,7 +11,7 @@
 
 ## 支持范围（Supported versions）
 
-本项目处于预发布期，**只支持最新一条发布线**（当前：`rc` 后缀线，见 `AGENTS.md` §8.6 的通道表；alpha 线已由 ADR-057 复役，但通道化后尚未发布过版本，暂不在支持范围内）。旧版本不接收安全修复，升级到最新版是唯一的受支持路径。
+本项目处于预发布期，**只支持最新一条发布线**（当前：`rc` 后缀线，见 `AGENTS.md` §8.6 的通道表；alpha 线已由 ADR-057 复役且已有通道化发布（`v0.2.3-alpha.4.1`，2026-12-06），但本表口径以最新一条线为准——当前仍为 `rc` 后缀线；alpha 线出现安全修复需求时按 ADR-057 的晋升流程处理）。旧版本不接收安全修复，升级到最新版是唯一的受支持路径。
 
 ## 威胁模型（Threat model）
 
@@ -51,7 +51,7 @@
 > ⚠️ 2026-10-15：`STEPFUN_API_KEY` 行**已删除**——`pr-agent.yml` 按 [ADR-065](docs/adr/065-retire-pr-agent-local-cli-review.md) 永久退役，该 key 在仓库内从此**零消费方**（AI 评审改走本地 CLI，凭据只存在于各人机器的 `~/.gito/.env`，**不进仓库、不进 CI**）。同样地：仓库 Settings 里该 secret 的删除是 GitHub 侧手工操作，本仓不代理；`pr-agent.yml` 已登记进同一张 `RETIRED_WORKFLOWS` 禁令表，重现即报红。
 >
 > 🔴 2026-10-15 补（同日）：上面那句「**不进仓库**」原本只是**约定**，而约定不是判据——`gito setup` 会落到 `<repo>/.gito/.env`，而本仓 `.gito/` 是**入库目录** ⇒ 一次误跑 `git add .gito/` 就是**明文密钥入库**（那个文件对 Gito **完全无用**：它只读 `$HOME/.gito/.env`，且把路径**显式**交给 `load_dotenv`，不在 cwd 搜）。现改为**强制执行**：新增嵌套 `.gito/.gitignore`（一行 `.env`），**刻意不编辑根 `.gitignore`**（根那份是 CRLF blob，编辑它必带 53 行纯 EOL 差异；嵌套文件是新文件、纯 LF ⇒ 同一保护、0 行噪音）。
-> 复核判据（应打印 `.gito/.gitignore:23:.env`、退出码 0）：
+> 复核判据（应打印 `.gito/.gitignore:24:.env`、退出码 0）：
 >
 > ```bash
 > git check-ignore -v .gito/.env

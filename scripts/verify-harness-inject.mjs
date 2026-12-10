@@ -52,6 +52,8 @@ const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const INJECT_PATH =
   process.env.DSH_INJECT_PATH ?? join(projectRoot, 'src-tauri', 'frontend', 'harness-ui-inject.js')
 const ELEMENT_ID = 'dsh-desktop-phone-indicator'
+/** 安全模式横幅元素 id（批次 B3-1）。与注入脚本里的 `BANNER_ID` 必须一致。 */
+const BANNER_ID = 'dsh-desktop-safe-mode-banner'
 
 /**
  * 读取注入脚本源码，并把行尾统一成 `\n`。
@@ -176,6 +178,8 @@ function matches(node, selector) {
 const document = {
   documentElement: null,
   head: null,
+  /** 横幅宿主（B3-1）；与 `head` 一起由 `attachRoot` 置位。 */
+  body: null,
   readyState: 'loading',
   /** DOMContentLoaded 监听器（用于验证「文档起点」那条）。 */
   readyListeners: [],
@@ -203,6 +207,7 @@ const document = {
   attachRoot() {
     document.documentElement = documentElement
     document.head = head
+    document.body = body
     document.readyState = 'interactive'
   }
 }
@@ -261,6 +266,7 @@ function load(options = {}) {
   if (options.attachRoot === false) {
     document.documentElement = null
     document.head = null
+    document.body = null
   } else {
     document.attachRoot()
   }
@@ -333,6 +339,10 @@ function assert(condition, message) {
 /** 取当前指示器元素（不存在时为 null）。 */
 function indicator() {
   return document.getElementById(ELEMENT_ID)
+}
+/** 取当前安全模式横幅元素（不存在时为 null）。 */
+function banner() {
+  return document.getElementById(BANNER_ID)
 }
 
 // ---------------------------------------------------------------------------
@@ -516,6 +526,73 @@ check('观察器：DOM 变动触发一次同步', () => {
   observers.forEach((observer) => observer.callback())
   assert(indicator(), '观察器回调后应重新挂载')
   api.setStatus(true)
+})
+
+// ---------------------------------------------------------------------------
+// 安全模式横幅（批次 B3-1）
+// ---------------------------------------------------------------------------
+
+check('安全模式：非安全模式不渲染横幅', () => {
+  const env = load()
+  env.mount({ wide: true })
+  // 默认（从未推送）就不渲染。
+  assert(!banner(), '默认状态不应存在横幅')
+  env.window.__dshDesktopPhone.setSafeMode(false)
+  assert(!banner(), 'setSafeMode(false) 后不应存在横幅')
+})
+
+check('安全模式：setSafeMode(true) 挂载横幅且非按钮', () => {
+  const env = load()
+  env.mount({ wide: true })
+  env.window.__dshDesktopPhone.setSafeMode(true)
+  const element = banner()
+  assert(element, 'setSafeMode(true) 后应存在横幅')
+  assert(element.hidden === false, '横幅应可见')
+  assert(element.getAttribute('role') === 'status', '横幅必须是 role=status（只读状态条）')
+  // 「不可点击」的结构化表达：横幅内不得出现 <button> / <a>——退出走菜单/托盘
+  // （B3-2）。一个看着可点、点了没反应的控件是一句谎话。
+  const interactive = element.children.filter(
+    (child) => child.tagName === 'BUTTON' || child.tagName === 'A'
+  )
+  assert(interactive.length === 0, '横幅内不得有 button/a（退出必须走菜单）')
+})
+
+check('安全模式：横幅带双语文案（en / zh）', () => {
+  const en = load({ language: 'en-US' })
+  en.mount({ wide: true })
+  en.window.__dshDesktopPhone.setSafeMode(true)
+  const enLabel = banner().getAttribute('aria-label')
+  assert(enLabel.includes('Safe Mode'), `英文文案应含 Safe Mode：${enLabel}`)
+  assert(enLabel.includes('Normal Mode'), `英文文案应指路 Normal Mode：${enLabel}`)
+
+  const zh = load({ language: 'zh-CN' })
+  zh.mount({ wide: true })
+  zh.window.__dshDesktopPhone.setSafeMode(true)
+  const zhLabel = banner().getAttribute('aria-label')
+  assert(zhLabel.includes('安全模式'), `中文文案应含 安全模式：${zhLabel}`)
+  assert(zhLabel.includes('普通模式'), `中文文案应指路 普通模式：${zhLabel}`)
+})
+
+check('安全模式：setSafeMode(false) 摘除已挂载的横幅', () => {
+  const env = load()
+  env.mount({ wide: true })
+  env.window.__dshDesktopPhone.setSafeMode(true)
+  assert(banner(), '前置：横幅已挂载')
+  env.window.__dshDesktopPhone.setSafeMode(false)
+  assert(!banner(), 'setSafeMode(false) 后横幅应被摘除')
+})
+
+check('安全模式：横幅被 Harness 重渲染摘掉后能重新挂载', () => {
+  const env = load()
+  env.mount({ wide: true })
+  env.window.__dshDesktopPhone.setSafeMode(true)
+  assert(banner(), '前置：横幅已挂载')
+  // Harness 重渲染清空 body 再重建（横幅宿主是 body）。
+  detachAll(body)
+  assert(!banner(), '重渲染后横幅应随宿主消失')
+  env.window.__dshDesktopPhone.sync()
+  assert(banner(), 'sync 后横幅应重新挂载（观察器同款「纹身式」纪律）')
+  assert(banner().hidden === false, '重挂后仍应可见')
 })
 }
 

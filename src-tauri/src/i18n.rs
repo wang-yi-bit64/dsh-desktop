@@ -89,6 +89,9 @@ pub fn item_label(lang: Lang, id: &str) -> Option<&'static str> {
         MENU_ID_UPDATES_CHECK => lang.pick("检查更新…", "Check for Updates…"),
         MENU_ID_FEEDBACK_OPEN => lang.pick("发送反馈…", "Send Feedback…"),
         MENU_ID_DEVTOOLS_TOGGLE => lang.pick("切换开发者工具", "Toggle Developer Tools"),
+        // B2：菜单项文案按**当前状态**动态替换（见 menu.rs 的 autostart 分支），
+        // 本条是构建菜单时的初始基线（默认关）。
+        MENU_ID_APP_AUTOSTART => lang.pick("开机自启动：关", "Launch at Login: Off"),
         MENU_ID_APP_QUIT => lang.pick("退出 DSH Desktop", "Quit DSH Desktop"),
         crate::tray::TRAY_SHOW_ID => lang.pick("显示主窗口", "Show Window"),
         _ => return None,
@@ -180,6 +183,7 @@ mod tests {
             crate::menu::MENU_ID_UPDATES_CHECK,
             crate::menu::MENU_ID_FEEDBACK_OPEN,
             crate::menu::MENU_ID_DEVTOOLS_TOGGLE,
+            crate::menu::MENU_ID_APP_AUTOSTART,
             crate::menu::MENU_ID_APP_QUIT,
             crate::tray::TRAY_SHOW_ID,
         ];

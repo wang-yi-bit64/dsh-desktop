@@ -1,6 +1,6 @@
 # Supervisor 接入桌面壳（L1 → L2 接线）设计与阻塞项
 
-> **状态：设计已定，实现分阶段；本文件记录接入点、消息映射、生命周期与**必须先在 `dsh-host` 补齐的三个 API 缺口。
+> **状态：✅ 已接线（2026-10-11，[ADR-064](adr/064-shell-adopts-l2-supervisor.md)）——壳侧 `HarnessSupervisor` 已是 L2 适配器。** §4 的三个「阻塞项」均已解决：`SupervisorConfig` 增 `env` / `profile` 字段、`extra_envs` 由 `tests/supervisor_env_profile.rs` 证明真达子进程。下文的「现状 / 阻塞」是**立项时快照**，保留供追溯；当前代码以 `src-tauri/src/state.rs` 为准。本文件记录接入点、消息映射、生命周期与立项时的三个 API 缺口。
 > 关联：`docs/roadmap.md` §H1-a / 分层图、`AGENTS.md` §3.1（INV-6）与 §7.2、`docs/recover-demo.md`、`docs/dev-plan-defect-remediation.md`（S6 批次）。
 
 ---
