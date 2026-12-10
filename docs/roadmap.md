@@ -136,7 +136,8 @@ DSH、哪些归 Desktop」逐条写死，每条都要能回答「它能不能在
 不新建文档，纳入在役的 [`docs/release-runbook.md`](release-runbook.md)；维度含 DSH 精确版本
 （台账）、Node 支持范围（`engines.node`）、runtime target（`runtime-locks/primary-runtime.json`）、
 补丁适用性（±20 窗口）、三平台启动/退出/更新/恢复、**rc / alpha 两通道各自独立验证**。
-现状：⚠️ 矩阵节尚未写入 runbook——这是 H2-a 的施工项。
+现状：✅ 矩阵节已写入 runbook（§8.0，2026-12-10）——维度表 + 发布人逐格核对纪律；
+运行时行为的自动化采集仍属 H2-a 的施工项（矩阵行本身不新增门禁）。
 
 ### 5.2 运行时回归语料（Runtime Regression Corpus）
 

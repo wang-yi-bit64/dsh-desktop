@@ -184,6 +184,13 @@ struct SupervisorInner {
     /// `RunningHarness`——2026-10-11 的 L1→L2 接线把「持有实例 + 自己终止」
     /// 整件事交给了 `Supervisor::stop()`。
     endpoint: Option<LaunchEndpoint>,
+    /// 当前启动的 profile（批次 B3-1 的**事实来源**）。
+    ///
+    /// `start_with_profile` 写入，`stop` 时清回 `None`。安全模式横幅据此推送：
+    /// 壳层早就知道这次启动用的是哪个 profile——横幅要做的只是把这件事说给
+    /// 用户听，不需要子进程回传任何东西（INV-2：页面方向的单向推送）。
+    /// `Some(SAFE_MODE_PROFILE)` ⇔ 横幅亮。
+    profile: Option<String>,
 }
 
 impl Default for SupervisorInner {
@@ -193,6 +200,7 @@ impl Default for SupervisorInner {
             message: "Harness is not running.".to_string(),
             logs: LogRing::new(),
             endpoint: None,
+            profile: None,
         }
     }
 }
@@ -276,6 +284,16 @@ impl HarnessSupervisor {
         inner.endpoint.clone()
     }
 
+    /// 本次启动是否为安全模式 profile（B3-1 横幅的事实来源）。
+    ///
+    /// 读的是 [`SupervisorInner::profile`]：`start_with_profile` 写入、`stop`
+    /// 清空。不在快照/事件里——横幅只在页面加载与启动意图变化这两个时点推送，
+    /// 不需要随每次相位事件广播。
+    pub fn is_safe_mode(&self) -> bool {
+        let inner = self.lock_inner();
+        inner.profile.as_deref() == Some(dsh_host::safe_mode::SAFE_MODE_PROFILE)
+    }
+
     /// 当前 harness 实例端口（导航白名单据此放行）。
     ///
     /// 只有 `Ready` 相位才返回端口——旧实例的 URL 不能靠残留状态放行。
@@ -330,6 +348,14 @@ impl HarnessSupervisor {
     ///   `--profile <name>` 并切换到对应的 patch 层。
     async fn start_with_profile(self: &Arc<Self>, profile: Option<&str>) {
         self.stop().await;
+
+        // B3-1 事实来源先行记录：横幅推的是**意图**（这次启动带哪个 profile），
+        // 不是子进程的回执。安全模式启动失败时横幅会亮着但进程退回 Failed——
+        // 那是可接受的：错误页此时接管用户注意力，横幅只在 Harness 页内可见。
+        {
+            let mut inner = self.lock_inner();
+            inner.profile = profile.map(str::to_string);
+        }
 
         // L2 配置。退避/断路器常量取自契约（INV-4：计数与阈值集中在 dsh-contracts）。
         let config = SupervisorConfig {
@@ -464,6 +490,10 @@ impl HarnessSupervisor {
             inner.message = "Harness stopped.".to_string();
             // 端点随实例一起失效：留着会让退出检查去问一个已经不在监听的端口。
             inner.endpoint = None;
+            // profile 记录同理：停止之后横幅依据消失，下次 `start_with_profile`
+            // 会重新写入。`stop()` 也被 `start_with_profile` 的开头调用——那里
+            // 随后就会写入新值。
+            inner.profile = None;
             inner.push_desktop("harness stopped".to_string());
         }
         self.emit();

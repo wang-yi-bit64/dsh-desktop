@@ -105,6 +105,7 @@
 | [062](062-pullfrog-removal-irreversible.md) | Pullfrog **永久移除**：禁令写死为机器判据（`RETIRED_WORKFLOWS` + 规则 E），关闭 ADR-058 决策 1 的恢复路径 | 已接受 |
 | [063](063-bridge-release-for-version-model-cutover.md) | **换代桥接版**：合成号排序低于旧模型号时，用一次性放宽（`plugins.updater.allowDowngrades`）把已装用户带过版本号换代处；豁免凭据写进台账 `bridges[]` | 已接受 |
 | [065](065-retire-pr-agent-local-cli-review.md) | 退役 PR-Agent（自动评审 8 次运行 **0 成功**），AI 评审改走**本地 CLI**（Gito，不进 CI）；禁令写死为 `RETIRED_WORKFLOWS` + 规则 E；顺带修掉守卫里硬编码的条目专属暴露面文本 | 已接受 |
+| [066](066-safe-mode-plugin-isolation-correction.md) | ADR-051 后果句实测更正：**市场插件在安全模式下确实不挂载**（对照实验）；残余缺口收窄为 home 级 patch 穿透（上游设计）；登记口径不变 | 已接受 |
 
 ## 新增一条 ADR 的规则
 

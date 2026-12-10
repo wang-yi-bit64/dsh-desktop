@@ -2,6 +2,25 @@
 
 > 从 `AGENTS.md` 原 §8「版本与发布」迁入：§8.1~§8.5 全节 + §8.6 全节（含通道细则与历史发布记录）。被钉住的 DSH 版本表仍在 `AGENTS.md` §8.6 保留一份权威副本。
 
+### 8.0 兼容矩阵（Compatibility Matrix；roadmap §5.1 的落点，2026-12-10 起）
+
+每个 release 记录并验证一组**已证组合**，而不是"能起来就算"。随 §8.5 的发布步骤执行，
+每发一个版本在 Release 正文（或其附件）里落一行矩阵快照；维度与取值来源：
+
+| 维度 | 取值来源 | 判据 |
+|------|---------|------|
+| DSH 精确版本 | `docs/dev-plan-defect-remediation.md` 台账 / `scripts/dsh-targets.mjs --version-of <target>` | 与 tag 的后缀通道一致（`rc` ↔ `next`，`alpha` ↔ `alpha`） |
+| Node 支持范围 | `package.json` 的 `engines.node` + `build/harness-node-entry.mjs` 内置 `NODE_VERSION` | 打包用的 Node 版本在 `engines` 声明带内 |
+| runtime target | `runtime-locks/primary-runtime.json`（URL / 版本 / sha256） | `prepare-primary-runtime --check` 全项齐备 |
+| 补丁适用性 | `npm run gate -- patch-applicability`（±20 行窗口） | clean 无 conflict；漂移即停发重算 |
+| 三平台启动/退出/更新/恢复 | Smoke workflow（`smoke.yml` 手动 dispatch） | 本轮 tag 三平台腿全绿；托盘区无 CI 容器，验收靠手工（§7.2 同口径） |
+| 通道独立验证 | rc 与 alpha **各自**的矩阵行 | 一条线的验证**不得**替另一条背书（§8.6 双线纪律） |
+
+矩阵**不新增自动门禁**（维度多数已是既有门禁 / Smoke 的产物，重复守卫只添噪声）；
+它要做的是把「这些门禁在本版本上跑过、结果如何」集中成一行可引用的事实——
+发布人按上表逐格核对后在 Release 正文登记，缺一格视为发布未完成。
+
+
 ### 8.1 版本号的唯一真源
 
 | 位置 | 角色 | 谁写 |

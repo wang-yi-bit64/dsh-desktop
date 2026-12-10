@@ -8,7 +8,7 @@
 > |----|------|------|
 > | **门禁清单** | `scripts/gate-manifest.mjs` | **唯一产地**：门禁的脚本 / 参数 / 分档 / 「为什么有它」。CI 与 release preflight 都从这里派生，不再手抄。⚠️ 条目数**不在这里写死**——它随增删漂，而这一格没有任何守卫；实时条数与分档步数请跑 `npm run gate -- --list`（`npm run gate -- gates` 会打印汇总行） |
 > | **编排器** | `npm run gate`（`scripts/gates.mjs`） | 按分档或按名跑门禁 |
-> | **package.json 入口** | 22 条 | 只留给人用的入口（`dev`/`build`/`gate`/`verify:*`/`version:*`/…）。**门禁不再各占一条 script**——此前 62 条里 41 条是门禁入口 |
+> | **package.json 入口** | 27 条 | 只留给人用的入口（`dev`/`build`/`gate`/`verify:*`/`version:*`/…）。**门禁不再各占一条 script**——此前 62 条里 41 条是门禁入口 |
 >
 > **旧名仍然可用**（兼容层，不是遗漏）：`npm run gate -- verify:claims`、
 > `npm run gate -- claims:self-test`、`npm run gate -- verify:doc-facts --self-test`
@@ -144,7 +144,7 @@ npm run gate -- harness-tree
 # 7. 壳内页面运行时冒烟（DOM 桩执行内联脚本 + 点一遍所有按钮）
 npm run gate -- shell-pages
 
-# 8. Harness 页注入脚本行为自测（19 项断言 + 可证伪性检查）
+# 8. Harness 页注入脚本行为自测（24 项断言 + 可证伪性检查：手机指示器 19 项 + 安全模式横幅 5 项）
 npm run gate -- harness-inject
 
 # 8b. 插件故障归因模式守卫（F1~F6；夹具逐字抄自 2026-09-22 装机日志）。
@@ -450,7 +450,7 @@ C:\Users\Administrator\.workbuddy\binaries\python\envs\default\Scripts\gito setu
 #        ⇒ 已加**嵌套 `.gito/.gitignore`**（只有一条规则 `.env`，位于该文件第 23 行）拦住它。为什么不用根 `.gitignore`：
 #          根那份在 HEAD 里是 **CRLF blob**，编辑器把整份文件重写成 LF 时会带出 50 行纯 EOL 差异（见下方仓库异常②）；
 #          嵌套 .gitignore 是**新文件、纯 LF** ⇒ 同一个保护，改动面 0 行噪音。
-#        ✅ 取证（成对）：`git check-ignore -v .gito/.env` ⇒ `.gito/.gitignore:23:.env`（exit 0）；
+#        ✅ 取证（成对）：`git check-ignore -v .gito/.env` ⇒ `.gito/.gitignore:24:.env`（exit 0）；
 #          真实写一个含哨兵值的 `.gito/.env` 后 `git status --untracked-files=all` **不列它**，
 #          而 `config.toml` 仍被列出（**保护没过度**）；**反向对照**：把该 .gitignore 移开 ⇒
 #          `?? .gito/.env` **立刻出现** ⇒ 证明起效的就是它（不是别的全局规则）。
