@@ -347,9 +347,17 @@ mod tests {
         ] {
             let failure = UpdateFailure::classify_at(UpdateStage::Checking, text);
             // 不得归成网络可重试（那不是「连不上」，是「端点给的东西不对」）。
-            assert_ne!(failure, UpdateFailure::CheckNetwork, "文本 {text:?} 被误判为网络问题");
+            assert_ne!(
+                failure,
+                UpdateFailure::CheckNetwork,
+                "文本 {text:?} 被误判为网络问题"
+            );
             // 但必须是一个**错误码**，绝不冒充「没有更新」。
-            assert_eq!(failure.code(), codes::UPDATER_UNAVAILABLE, "文本 {text:?} 必须给出可辨识错误码");
+            assert_eq!(
+                failure.code(),
+                codes::UPDATER_UNAVAILABLE,
+                "文本 {text:?} 必须给出可辨识错误码"
+            );
         }
     }
 
