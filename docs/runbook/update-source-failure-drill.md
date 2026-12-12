@@ -11,9 +11,9 @@
 
 | 场景 | 期望错误码 | 期望页面表现 |
 |------|-----------|--------------|
-| `latest.json` 缺失 / 404 / 内容不是合法 release JSON | `E1003`（UPDATER_UNAVAILABLE，Environment） | 通用兜底文案「检查更新失败。／ Check failed.」——`updates.html` **没有** E1003 专属文案，别去找；关键是**不得**说「已是最新」 |
-| 端点不可达（拒绝连接 / DNS 失败 / 超时） | `E1005`（UPDATE_CHECK_NETWORK，Network） | 「检查更新失败（网络）」，可重试 |
-| 签名 / 校验和被拒 | `E1008` | 「更新包校验失败」，不可重试 |
+| `latest.json` 缺失 / 404 / 内容不是合法 release JSON | `E1003`（UPDATER_UNAVAILABLE，Environment） | 通用兜底文案「检查更新失败。」／`The update check failed.`——`updates.html` **没有** E1003 专属文案，别去找；关键是**不得**说「已是最新」 |
+| 端点不可达（拒绝连接 / DNS 失败 / 超时） | `E1005`（UPDATE_CHECK_NETWORK，Network） | 「连不上更新服务器。请检查网络或代理设置后重试。」，可重试 |
+| 签名 / 校验和被拒 | `E1008` | 「已下载的更新未通过签名校验。可能已有更新的版本发布——请重新检查，而不是重试这一个。」，不可重试 |
 
 关键区分：**`E1003` 是「端点给的东西不对」，`E1005` 是「连不上」**。两者都不是「没有新版本」。
 
