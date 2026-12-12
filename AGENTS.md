@@ -57,7 +57,8 @@
 ## 4. 平台兼容性与避坑指南
 
 - **Rust 工具链**：**唯一产地是 `Cargo.toml` 的 `rust-version`**（当前 `1.90`；Tauri 2.12 起上调，旧值 1.85 源于 `idna_adapter` 的 edition 2024）。README 的「前置条件」与此同步。
-- **Tauri 资源校验**：全新 checkout 在 `cargo check`/`cargo test` 前先跑 `node scripts/stub-tauri-resources.mjs`。
+- **Tauri 资源校验**：全新 checkout 用一行 `npm run bootstrap`（= `stub-tauri-resources` + `cargo check --workspace`）。
+- **区域镜像**：`src-tauri/.cargo/config.toml` **不入库**（rsproxy.cn 只是可选的加速镜像，不应强制所有检出/CI 走它）；模板在 `src-tauri/.cargo/config.toml.example`，需要时复制过去。
 - **Node 执行路径**：产物运行内置 `src-tauri/resources/node/` 下的 Node（Windows 带 `.exe`）。
 - **页面跳转**：Webview 先加载 `frontend/index.html` 启动屏并监听 `harness://status`；Token 就绪后由 Rust 导航到本地 Harness 页。
 - **编译产物清理**：**只允许 `cargo clean`**。禁止用文件删除工具（`rm -rf` / `Remove-Item` / `Directory.Delete` / 资源管理器）直接删 `target/`——删除会触发 WorkBuddy 的「删除前备份」，把整个 `target/` 复制一份进 C 盘会话目录（`.workbuddy/workspace/sessions/<id>/modify_backup/`）。2026-11-02 因此一次性吃掉 31GB C 盘空间：删除耗时 17 分钟，且空间**不降反升**（删掉 31GB、新会话又备份 31.5GB）。
@@ -86,6 +87,10 @@
 ## 6. 修改敏感模块前必读文档
 
 - `docs/roadmap.md`：**顶层路线图**（定位与边界原则、阶段 H0~H3）；定位与裁决冲突以它为权威。
+- `docs/boundary-contract.md`：**DSH ↔ Desktop 边界契约（H0-f）**——逐项写死「谁拥有什么」、失败归属与 PR 准入清单；
+  每条都回答 INV-6「能不能在没有窗口系统的机器上测试」。**改 L1/L2 边界、加桌面能力、动插件策略前先读它。**
+- `docs/runbook/`：**陌生人可执行的运维流程**——发布 patch、轮换/备份签名密钥、上游升级、更新源故障演练；
+  与 `docs/release-runbook.md`（发布细节）互补，不重复其步骤。
 - `docs/dev-plan-hardening-and-differentiation.md`：近端施工计划（H0）——风险 R1~R9 与批次 H~N。
 - `docs/dev-plan-0.2-hardening.md`：产品/分发侧增补（0.2-A~D）；与 H0 的冲突裁决归用户。
 - `docs/dev-plan-disconnected-points.md`：上一阶段主计划（批次 A~G 已闭环）——断线点 D1~D11 与裁决记录；「插件禁用语义」证据链在此。

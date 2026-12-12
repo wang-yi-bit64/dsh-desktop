@@ -15,6 +15,7 @@
     "agent"
   ],
   "scripts": {
+    "bootstrap": "node scripts/stub-tauri-resources.mjs && cargo check --workspace",
     "prepare:harness": "node scripts/prepare-harness.mjs",
     "prepare:primary-runtime": "node scripts/prepare-primary-runtime.mjs",
     "fetch:primary-runtime": "node scripts/fetch-primary-runtime.mjs",

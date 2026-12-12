@@ -8,12 +8,12 @@
 // `prepare:harness` (bundled node + harness/node_modules). In a clean CI
 // checkout none of it exists, so compiling src-tauri fails.
 //
-// This script mirrors ONLY the git-tracked static assets from build/ (splash /
-// recovery pages, brand gifs, wrapper entries, patch layer) plus empty node/ and
-// harness/node_modules/ dirs and a stub MANIFEST.json — enough for tauri-build's
-// resource globs to resolve and the crate to compile. It is intentionally NOT
-// the real runtime; `prepare:harness` still produces that for bundling (CI build
-// job) and for real `npm run dev/build` runs.
+// This script mirrors ONLY the git-tracked static assets from build/ (brand
+// gifs, wrapper entries, patch layer) plus empty node/ and harness/node_modules/
+// dirs and a stub MANIFEST.json — enough for tauri-build's resource globs to
+// resolve and the crate to compile. It is intentionally NOT the real runtime;
+// `prepare:harness` still produces that for bundling (CI build job) and for real
+// `npm run dev/build` runs. `npm run bootstrap` = this script + `cargo check`.
 
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -22,6 +22,25 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = join(root, 'build')
 const resources = join(root, 'src-tauri', 'resources')
+
+// Safety rail for `npm run bootstrap`: this script wipes resources/ wholesale,
+// so running it after a real `prepare:harness` would destroy the assembled
+// 300 MB runtime. A real tree has a node binary AND the @deepseek-ai tree;
+// the stub only ever has .gitkeep placeholders. --force is the explicit
+// opt-in for "I really mean to throw the assembled tree away".
+const force = process.argv.includes('--force')
+const nodeBinary = join(resources, 'node', process.platform === 'win32' ? 'node.exe' : 'node')
+const looksAssembled =
+  existsSync(nodeBinary) && existsSync(join(resources, 'harness', 'node_modules', '@deepseek-ai'))
+if (looksAssembled && !force) {
+  console.error(
+    '[stub-tauri-resources] src-tauri/resources/ 看起来是一棵真实的组装树' +
+      '（有 node 二进制与 harness/node_modules/@deepseek-ai）。\n' +
+      '  拒绝用编译桩覆盖它——那会删掉 300MB 运行时。\n' +
+      '  如果确实要丢弃，重跑并加 --force；只编译请直接 cargo check。'
+  )
+  process.exit(1)
+}
 
 rmSync(resources, { recursive: true, force: true })
 mkdirSync(join(resources, 'node'), { recursive: true })
@@ -45,8 +64,6 @@ const assets = [
   'parent-death-watchdog.mjs',
   'dsh-desktop.patch.yml',
   'dsh-desktop-safe.patch.yml',
-  'splash.html',
-  'plugin-recovery.html',
   'dsh-loader.gif',
   'dsh-loader-dark.gif',
   'app-icon.png',

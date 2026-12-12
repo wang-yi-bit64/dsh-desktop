@@ -67,6 +67,14 @@ npm run dev
 
 `npm run dev` 会先把 Harness 运行时组装进 `src-tauri/resources/`（参见 [`scripts/prepare-harness.mjs`](scripts/prepare-harness.mjs)），再启动桌面应用。
 
+想在全新 checkout 上**不组装**那 ~300MB 运行时、只做一次全 workspace 编译检查（也就是 CI 在 `cargo test` 前做的事），运行：
+
+```sh
+npm run bootstrap    # = stub-tauri-resources + cargo check --workspace
+```
+
+`bootstrap` 只写编译期用的桩资源；如果 `src-tauri/resources/` 已是一棵真实的组装树，它会拒绝覆盖（除非加 `--force`——那会删掉真实运行时，通常你只需要直接 `cargo check`）。crates.io 慢的时候，先复制可选的镜像模板：`cp src-tauri/.cargo/config.toml.example src-tauri/.cargo/config.toml`（该文件已 gitignore；镜像只是本地加速，绝不作为项目依赖入库）。
+
 构建安装包 / 生产二进制产物：
 
 ```sh
@@ -210,7 +218,7 @@ cargo test -p dsh-contracts -p dsh-host -p dsh-host-cli
 ## 说明
 
 - `node_modules/`、`harness-deps/`、`src-tauri/target/` 与 `src-tauri/resources/` 均已被 gitignore；其中 `resources/` 由构建脚本按需组装生成，避免增大仓库体积。
-- 在全新拉取的无资源环境中运行 `cargo check` 或 `cargo test` 前，可先执行 `node scripts/stub-tauri-resources.mjs` 生成桩资源以通过 Tauri 编译期校验。
+- 在全新拉取的无资源环境中运行 `cargo check` 或 `cargo test` 前，可先执行 `npm run bootstrap`（或 `node scripts/stub-tauri-resources.mjs`）生成桩资源以通过 Tauri 编译期校验。
 - **更新端点与签名密钥**：自动更新的更新源为**本仓库**发布页，验签使用**本项目自有**的 minisign 公钥。密钥私钥的存放位置、CI 如何取得、以及一旦丢失会怎样，见[自动更新与签名密钥](#自动更新与签名密钥)。
 
 ## 自动更新与签名密钥

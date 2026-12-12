@@ -8,7 +8,7 @@
 > 两份文档若有冲突，定位/裁决以 `roadmap.md` §8 为准，施工细节以本文件为准。
 >
 > 状态词表沿用 [`AGENTS.md` §7.3](../AGENTS.md)：✅ 已接线 / ⚠️ 未接线 / ❌ 未实现 / 🕓 计划中 / 🗄️ 已归档。
-> **本计划状态（2026-10-03 复核）**：批次 **H / J / K / I 已完成**（2026-09-12～13，逐批交付与证据见 §5「当前状态」）；批次 **L / M / N 未开工**（N 阻塞于 [`roadmap.md`](roadmap.md) §8 决策点 1）。下一阶段的施工主线是 [`dev-plan-defect-remediation.md`](dev-plan-defect-remediation.md)（S 批次）。
+> **本计划状态（2026-12-12 复核）**：批次 **H / J / K / I 已完成**（2026-09-12～13）；批次 **L / M 已完成（2026-12-12）**；批次 **N 仍未开工**（阻塞于 [`roadmap.md`](roadmap.md) §8 决策点 1）。逐批交付与证据见 §5「当前状态」；下一阶段的施工主线是 [`dev-plan-defect-remediation.md`](dev-plan-defect-remediation.md)（S 批次）。
 >
 > ⚠️ 本计划含**外部事实**（上游 / 竞品），已标注核实时间与来源；外部事实会过期，执行前请复核。
 
@@ -31,11 +31,16 @@
 | **R9** | 定位/差异化：本质是 `dataelement/dsh-desktop` 的再实现，无独立主张；社区红海，采纳度接近零 | 🟠 中（战略） | `README.md:7`；外部竞品调研（见附录 A） |
 
 > **〔2026-10-03 现状更正〕**：上表是 **2026-09-12 评估当时**的基线，不是现状清单。其中若干行已被后续批次处置或部分处置：R3 由批次 K 修正、R4/R5 由批次 J 收紧、R7 的「README Node 口径 `v18+`」已不再出现（README 现在写的是构建工具链 v24，宿主最低 Node 由 `MIN_NODE_MAJOR=20` 单独定义）、R8 的「无系统托盘」已由批次 0.2-B1 交付（见 [`dev-plan-0.2-hardening.md`](dev-plan-0.2-hardening.md) 与 `AGENTS.md` §7.2）。**R2 / R6 / R9 以及 R7 / R8 的其余项仍是未解风险**；逐批交付见 §5「当前状态」。
+>
+> **〔2026-12-12 更新〕** R7 的「重复资产 / 全新 checkout 无 bootstrap / rsproxy 镜像入库」三项已由
+> 批次 L 处置完毕（见下「批次 L 落地情况」）：`build/` 下的重复页已删除、`npm run bootstrap` 已加、
+> 镜像改为不入库的 `.example`。R7 剩余仅 `README:46` 这类**行号漂移**级别的过时证据。
 
 > **重复资产的一处实测结论（可直接执行）**：`local_page()` 经 `frontendDist: ./frontend` 解析，
 > `window.rs:56` 导航的是 `frontend/plugin-recovery.html`（628 行）；而 `build/plugin-recovery.html`（469 行）
 > 被 `prepare-harness.mjs`（`REQUIRED_FILES` / 拷贝清单）与 `tauri.conf.json:52`（`bundle.resources`）
 > 一并打包进 `resources/`，**运行时无任何加载路径**。它是死资产，且两页并存是漂移隐患。
+> **（2026-12-12 已按此结论删除 `build/plugin-recovery.html` 与 `build/splash.html`，并从三处清单移除。）**
 
 ---
 
@@ -185,7 +190,7 @@
 
 ---
 
-### 批次 L — 构建可达性与配置卫生 · 🕓 计划中 · 🟠 P1
+### 批次 L — 构建可达性与配置卫生 · ✅ 已完成（2026-12-12） · 🟠 P1
 
 **目标**：让「全新 clone → 能编译」是一条命令；去掉对本机与特定区域的隐式绑定。
 
@@ -206,9 +211,24 @@
 
 **依赖**：无。**预估**：1 天。
 
+**落地情况（2026-12-12）**
+- L1：`git rm --cached src-tauri/.cargo/config.toml`（本机保留 rsproxy 文件），新增入库模板
+  `src-tauri/.cargo/config.toml.example`，`.gitignore` 改为只忽略真实的 `config.toml`。
+- L2：README 早已无 `v18+`（现状 `v24` / `.nvmrc`）；`verify-doc-facts` 的 MIN_NODE_MAJOR
+  对账已覆盖该口径。
+- L3：`package.json` 新增 `bootstrap = stub-tauri-resources && cargo check --workspace`，
+  README 两种语言与 `docs/commands.md` 均补「fresh checkout」用法；stub 脚本加了「拒绝
+  覆盖真实组装树，除非 `--force`」的保护。
+- L4：删除 `build/splash.html`、`build/plugin-recovery.html`（真页在 `frontend/`：
+  splash 走 `WebviewUrl::App`→`index.html`，恢复页由 `window.rs` 导航）；从
+  `prepare-harness.mjs`（`REQUIRED_FILES` + 拷贝清单）、`stub-tauri-resources.mjs`、
+  `tauri.conf.json:bundle.resources` 三处移除；`verify-ipc-surface.mjs` 新增 **E9**
+  （打包页面必须存在于 `frontend/` 且被导航）+ 8 条自检夹具。
+
+
 ---
 
-### 批次 M — 运维韧性 · 🕓 计划中 · 🟠 P1
+### 批次 M — 运维韧性 · ✅ 已完成（2026-12-12） · 🟠 P1
 
 **目标**：降低单点故障（R6）的实际杀伤力；把关键运维步骤变成「第二个人也能执行」。
 
@@ -224,6 +244,17 @@
 - 按 runbook 能让一个未参与开发的人独立发布一个 patch 版本。
 
 **依赖**：无。**预估**：1~2 天。
+
+**落地情况（2026-12-12）**
+- M1：新增 `scripts/verify-signing-key-backup.mjs` —— 配置公钥（base64 解码）↔ 主
+  `~/.tauri/dsh-desktop.key.pub` ↔ `backup/*.pub` 三方逐字节比对，带 `--key-dir` 与
+  11 项自检；登记为 `signing-key-backup` 门禁（真检查手动、self-test 进 fast/ci/release）。
+  密钥丢失/轮换预案写入 `docs/runbook/rotate-signing-key.md`。
+- M2：`update_failure.rs` 增加两条演练判据测试——`latest.json` 缺失/404/非法 → `E1003`
+  （绝不冒充「无更新」）；端点不可达 → `E1005`；配 `docs/runbook/update-source-failure-drill.md`。
+- M3：新增 `docs/runbook/`（README + `publish-patch-release` / `rotate-signing-key` /
+  `upgrade-upstream` / `update-source-failure-drill`），四份都可被未参与开发者照做。
+
 
 ---
 
@@ -338,7 +369,9 @@
 | **J** 门禁可信度 | ✅ 完成 | `smoke.yml`：故障注入转**三平台硬门禁**、L2 在 win/mac 转硬门禁（Linux 保留信息性）；`ci.yml` 增设**每日定时**以补偿「日常零自动化」 |
 | **K** 宣称纪律 | ✅ 完成 | 修正两份 README 的「插件无法拖垮 Harness」过度宣称；`verify:claims`（含 C1~C4 + 可证伪性自检）把 README↔AGENTS 一致性变成会失败的检查，已进 CI 与 release preflight |
 | **I** 上游推进 | ✅ 完成（2026-09-13） | 基线 `0.1.2-alpha.4` → **`0.1.5-rc.1`**（三路合并移植，14 个补丁全干净）；交付 `check:patch-applicability` 与 `report:patches`；**三平台 CI + Smoke full 全绿并随 v0.3.0 发布**（见批次 I 节） |
+| **L** 构建卫生 | ✅ 完成（2026-12-12） | 镜像改为不入库的 `.example`；`npm run bootstrap` 一行编译；删除 `build/` 重复页并在三处清单移除；`verify-ipc-surface` 新增 E9 打包页面守卫（见批次 L 落地情况） |
+| **M** 运维韧性 | ✅ 完成（2026-12-12） | `signing-key-backup` 门禁 + `docs/runbook/` 四篇 + 更新失败分类演练测试（见批次 M 落地情况） |
 
 已通过验证（2026-09-13 复核）：静态门禁 19 项 + 4 个守卫自检全绿；无头 cargo 门禁 `cargo test -p dsh-contracts -p dsh-host -p dsh-host-cli` 全绿（0 失败）；四个工作流 YAML 均可解析；三平台 CI 与 Smoke `scope=full` 在发布提交上全绿（**Smoke full 抓出并修掉三个真实缺陷**，见批次 I 节）。
 
-**下一步建议**：① 裁决路线图 §8 决策点 1（战略定位，解锁批次 N）；② 批次 L（构建可达性与配置卫生，一天）；③ 批次 M（运维韧性）；④ 批次 0.2-A 的 **A3/A4**（发布通道约定 + minisign 私钥运维演练，见 `dev-plan-0.2-hardening.md`）。~~A1/A2（macOS/Windows 签名与公证）~~ **已关闭：不做、不接线**（ADR-046，2026-09-20 零预算重裁），原文「未签名仍是发行硬伤」的判断被**显式接受为代价**，不再作为下一步。
+**下一步建议（2026-12-12 更新）**：① 裁决路线图 §8 决策点 1（战略定位，解锁批次 N）；② 0.2-A 的 **A3**（用户可见发布通道约定）；③ H0-g 运维急修（PAT 裁决 / flaky 加固 / 台账对账，见 `docs/roadmap.md` §6）。~~批次 L / M~~ **已于 2026-12-12 完成**。~~0.2-A A4（私钥运维演练）~~ **已并入 M1 完成**。~~A1/A2（macOS/Windows 签名与公证）~~ **已关闭：不做、不接线**（ADR-046）。

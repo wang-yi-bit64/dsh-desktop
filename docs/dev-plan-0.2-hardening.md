@@ -59,7 +59,7 @@
 | 0.2-A | A1 macOS 代码签名 + 公证 | 🗄️ **已关闭——不实现、不接线**（ADR-046） | **不是「未开工」**：零预算重裁判为**能力边界**。`release.yml` / `tauri.conf.json` 保持 grep `APPLE\|signingIdentity\|codesign` **零命中，即正确状态**——出现命中反而是违规接线 |
 | 0.2-A | A2 Windows 代码签名 | 🗄️ **已关闭——不实现、不接线**（ADR-046） | 同上（零命中 `certificateThumbprint` / `WINDOWS_CERTIFICATE` / Azure Trusted Signing，即正确状态） |
 | 0.2-A | A3 发布通道约定（stable / preview） | ❌ 未开工 | 更新端点仅 `releases/latest/download/latest.json` 单条；§8.2 已有 prerelease 约定但未与更新链路打通。**注**：双上游通道（§8.6）已先一步落地，「通道」一词现在有两个含义（上游运行时线 vs 用户可见发布通道），A3 指的是后者 |
-| 0.2-A | A4 更新私钥运维演练 | ❌ 未开工 | `~/.tauri/backup/` 有备份约定，无恢复演练记录（与 H0 批次 M1 的 runbook 合并执行可省一份） |
+| 0.2-A | A4 更新私钥运维演练 | ✅ **已完成（2026-12-12）** | 并入 H0-M1：`scripts/verify-signing-key-backup.mjs`（配置公钥 ↔ 主 .pub ↔ `backup/*.pub` 三方比对 + `signing-key-backup` 门禁）与 `docs/runbook/rotate-signing-key.md`（恢复 / 桥接轮换 / 私钥丢失三种预案）。⚠️ 持有密钥的发布机上「真跑一次」的演练日期待首次发版补记（本检出机无私钥） |
 | 0.2-B | B1 系统托盘 | ✅ **已完成（2026-09-18）** | `src-tauri/src/tray.rs`（图标 / 菜单 / 事件 / 状态行 + 平台分支）、`window.rs::reveal_main_window`、`on_window_event` 的关窗改隐藏、`lib.rs::shutdown`（退出前优雅停机）、`scripts/generate-tray-icons.mjs` + 两份入库图标资产。**决策点 2 采用 A（关窗=隐藏到托盘）**，见下文 B1 执行记录 |
 | 0.2-B | B2 开机自启动（默认关） | ❌ 未开工 | `src-tauri/Cargo.toml` 无 `tauri-plugin-autostart`。**与 B1 的联动**：托盘已让应用具备常驻形态，自启动现在是「锦上添花」而非前置 |
 | 0.2-B | B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 托盘出口 + 隔离边界登记） | 🕓 计划中（**2026-12-07 实证重立项**：核心链路已落地，余 B3-0 冷启动缺陷 / B3-1 横幅 / B3-2 托盘出口 / B3-3 边界登记） | 实测证据与逐项判据见下文 B3 节（真派生子进程 + 组合树对照 + 活进程 environ/argv）；对应 `AGENTS.md` §7.2「计划中」行 |
@@ -190,6 +190,12 @@
   [`dsh-upgrade-checklist.md`](dsh-upgrade-checklist.md)；发布前清单加一行「备份可读」。
   若 H0 批次 M1（签名密钥 runbook）先行，本项并入 M1，不单独执行。
 - **验收**：按文档演练一次并记录日期。
+
+> ✅ **已完成（2026-12-12，并入 H0-M1）**：恢复/轮换预案落在
+> [`docs/runbook/rotate-signing-key.md`](runbook/rotate-signing-key.md)，备份可读性由
+> `node scripts/verify-signing-key-backup.mjs` 自动判定（`signing-key-backup` 门禁）。
+> ⚠️ 「在发布机按住私钥真跑一次」这条验收动作需密钥在场，本次变更的检出机没有私钥，
+> 因此只完成了脚本 + 门禁 + 文档；发布机首次发版时补记演练日期。
 
 ---
 

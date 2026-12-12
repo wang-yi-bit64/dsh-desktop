@@ -29,6 +29,7 @@
  * | E6 | 每处 `#[allow(dead_code)]` 都在登记表里写明理由与销账批次 | 错误 |
  * | E7 | 每个 `MENU_ID_*` 常量都在 `handle_menu_event` 里有分支（菜单项 ↔ 处理器） | **错误** |
  * | E8 | `#[tauri::command]` 函数体内不得出现裸 `return Err(`（外层 `Result` 恒为 `Ok`） | **错误（捕获 CD02）** |
+ * | E9 | `tauri.conf.json` 里作为 `resources/*.html` 打包的页面，必须存在于 `frontend/` 且可达 | **错误** |
  * | W1 | 已注册但前端从未调用的命令（死 IPC 面） | 警告 |
  * | W2 | `frontend/` 下从未被任何 `local_page` 指向的页面（不可达页） | 警告 |
  *
@@ -51,6 +52,7 @@ const commandsPath = join(projectRoot, 'src-tauri', 'src', 'commands.rs')
 const libPath = join(projectRoot, 'src-tauri', 'src', 'lib.rs')
 const srcDir = join(projectRoot, 'src-tauri', 'src')
 const frontendDir = join(projectRoot, 'src-tauri', 'frontend')
+const tauriConfPath = join(projectRoot, 'src-tauri', 'tauri.conf.json')
 
 const argv = process.argv.slice(2)
 const strict = argv.includes('--strict')
@@ -715,6 +717,56 @@ function parseFrontendPages() {
     .sort()
 }
 
+/**
+ * 纯判定：`bundle.resources` 里以 `.html` 结尾的条目，必须是 frontend 下真实
+ * 存在、且可达的页面。
+ *
+ * 为什么需要这条：`build/` 曾长期放着 `splash.html` / `plugin-recovery.html`
+ * 的**第二份拷贝**，既进了 `bundle.resources` 又和 `frontend/` 里的真页并存。
+ * 两份同名页只有一个会被窗口加载，另一份只会随包体发出去、日后漂移。编译期
+ * 看不出任何问题——build.rs 只校验 glob 能匹配到文件。删掉重复页（批次 L4）
+ * 之后，这条守卫负责防止有人再把一份「打包了但没人导航到」的页面塞回来。
+ *
+ * 判定规则：
+ * 1. `bundle.resources` 必须能解析出 ≥1 条（0 条 = 解析器失效或文件被掏空，判红，
+ *    不让守卫空转）；
+ * 2. `*.html` 条目**不得**是通配 glob（`*` `?` `[` `{`）——glob 没法逐项证明存在；
+ * 3. 每个页面条目必须存在于 `pages`（frontend/ 下真实文件）；
+ * 4. 每个页面条目必须可达（被 `local_page` 指向，或列在 `ALLOW_UNREACHABLE_PAGES`）。
+ * @param {{resources: string[], pages: string[], reachable: string[]}} input
+ * @returns {Array<{kind: string, entry?: string, message: string}>}
+ */
+function auditBundlePages({ resources, pages, reachable }) {
+  const issues = []
+  if (!Array.isArray(resources) || resources.length === 0) {
+    issues.push({ kind: 'resources-empty', message: 'bundle.resources 解析出 0 条——配置被掏空或解析器失效，E9 无法作答' })
+    return issues
+  }
+  if (!Array.isArray(pages) || pages.length === 0) {
+    issues.push({ kind: 'pages-empty', message: 'frontend/ 下解析出 0 个页面——E9 无法作答' })
+  }
+  const pageSet = new Set(pages)
+  const reachableSet = new Set(reachable)
+  for (const entry of resources) {
+    if (typeof entry !== 'string') continue
+    const isGlob = /[*?[\]{}]/.test(entry)
+    if (isGlob) {
+      if (/\.html?$/i.test(entry)) {
+        issues.push({ kind: 'page-glob', entry, message: `bundle.resources 用 glob 收页面（${entry}）——无法逐项证明存在，请改为逐条列举` })
+      }
+      continue
+    }
+    if (!/\.html?$/i.test(entry)) continue
+    const name = entry.split('/').pop()
+    if (!pageSet.has(name)) {
+      issues.push({ kind: 'page-missing', entry, message: `bundle.resources 打包了页面 ${entry}，但 src-tauri/frontend/ 下没有 ${name}` })
+    } else if (!reachableSet.has(name)) {
+      issues.push({ kind: 'page-unreachable', entry, message: `bundle.resources 打包了页面 ${entry}，但没有任何 local_page 指向它——它会随包发出却不可达` })
+    }
+  }
+  return issues
+}
+
 // ---------------------------------------------------------------------------
 // 执行检查
 // ---------------------------------------------------------------------------
@@ -894,6 +946,29 @@ function run() {
         '外层 Result 必须恒为 Ok，否则 invoke 直接 reject 并丢掉 code / category；' +
         '请改用 failed(<内层失败封套>)'
     )
+  }
+
+  // E9：被打包的页面必须真实存在且可达（防止 build/ 里的重复页再次混入）
+  const confText = read(tauriConfPath)
+  let bundleResources = null
+  if (!confText) {
+    error('E9', `找不到 ${tauriConfPath.slice(projectRoot.length + 1)}——无法核对打包页面清单`)
+  } else {
+    try {
+      bundleResources = JSON.parse(confText).bundle?.resources
+    } catch (cause) {
+      error('E9', `tauri.conf.json 解析失败（${cause.message}）——E9 无法核对打包页面`)
+    }
+  }
+  if (Array.isArray(bundleResources)) {
+    const pageEntries = bundleResources.filter((e) => typeof e === 'string' && /\.html?$/i.test(e))
+    notes.push(`打包资源：bundle.resources ${bundleResources.length} 条 · 其中页面 ${pageEntries.length} 个`)
+    const reachable = [...pageTargets, ...Object.keys(ALLOW_UNREACHABLE_PAGES)]
+    for (const issue of auditBundlePages({ resources: bundleResources, pages, reachable })) {
+      error('E9', issue.message)
+    }
+  } else if (confText) {
+    error('E9', 'tauri.conf.json 没有 `bundle.resources` 数组——E9 无法核对打包页面（配置结构变了？）')
   }
 }
 
@@ -1116,11 +1191,53 @@ function selfTest() {
     brokenBodies.length === 1 && brokenBodies[0].unparsed === '函数体花括号不配对'
   )
 
+  // --- E9：打包页面必须存在且可达 ---
+  //
+  // 这条自检的意义：E9 平时几乎恒绿（本仓现在没有任何页面进 bundle.resources），
+  // 恒绿的检查最容易退化成空转。夹具钉死「非页面资源不误报」「页面缺失/不可达/
+  // glob 三种病都能报」「资源清单为空必须判红」——任何一条写歪都会立刻在这里响。
+  const e9 = (resources, pages, reachable) => auditBundlePages({ resources, pages, reachable })
+  check(
+    'E9 夹具：非页面资源不产生问题',
+    e9(['resources/MANIFEST.json', 'resources/dsh-loader.gif'], ['index.html'], ['index.html']).length === 0
+  )
+  check(
+    'E9 夹具：页面存在且可达 → 判绿',
+    e9(['resources/error.html'], ['error.html'], ['error.html']).length === 0
+  )
+  const e9Missing = e9(['resources/ghost.html'], ['index.html'], ['index.html'])
+  check(
+    'E9 夹具：打包页面不在 frontend/ → 判红',
+    e9Missing.length === 1 && e9Missing[0].kind === 'page-missing'
+  )
+  const e9Orphan = e9(['resources/orphan.html'], ['orphan.html'], [])
+  check(
+    'E9 夹具：打包页面存在但无人导航 → 判红',
+    e9Orphan.length === 1 && e9Orphan[0].kind === 'page-unreachable'
+  )
+  const e9Glob = e9(['resources/**/*.html'], ['index.html'], ['index.html'])
+  check('E9 夹具：用 glob 收页面 → 判红', e9Glob.length === 1 && e9Glob[0].kind === 'page-glob')
+  const e9Empty = e9([], ['index.html'], [])
+  check(
+    'E9 夹具：bundle.resources 为空 → 判红（守卫不得空转）',
+    e9Empty.length === 1 && e9Empty[0].kind === 'resources-empty'
+  )
+  check(
+    'E9 夹具：frontend 页面解析为空 → 判红',
+    e9(['resources/a.html'], [], []).some((i) => i.kind === 'pages-empty')
+  )
+  check(
+    'E9 夹具：登记过的不可达页视为可达 → 判绿',
+    e9(['resources/legacy.html'], ['legacy.html'], ['index.html', 'legacy.html']).length === 0
+  )
+
   if (failed > 0) {
     console.error(`verify-ipc-surface self-test: ${failed} 项失败`)
     process.exit(1)
   }
-  console.log('verify-ipc-surface self-test: 全部通过（含缺分支/守卫早退/注释三组 E7 夹具 + E8 命令体夹具）')
+  console.log(
+    'verify-ipc-surface self-test: 全部通过（含缺分支/守卫早退/注释三组 E7 夹具 + E8 命令体夹具 + E9 打包页面夹具）'
+  )
 }
 
 // ---------------------------------------------------------------------------

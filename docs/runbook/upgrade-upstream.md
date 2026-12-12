@@ -1,0 +1,76 @@
+# 升级绑定的上游 DSH 版本
+
+> 目标：把仓库绑定的上游 `@deepseek-ai/dsh` 精确版本推进一档，并让补丁层、锁文件、台账三者一致。
+> 权威细则：[`docs/version-policy.md`](../version-policy.md) §5.1 第 1 步 ·
+> 版本号与通道模型见 [ADR-061](../adr/061-synthetic-version-model.md)。
+>
+> ⚠️ 这是比 patch 发布**危险得多**的操作：上游前进会同时牵动 `inputs.json`、补丁重算、
+> `harness-locks/dsh-releases.json` 台账键、以及 `dshVersion` 锚点。**不要**在没读 §5.1 的情况下硬推。
+
+## 0. 前置
+
+```bash
+git checkout main && git pull --ff-only
+git status --porcelain            # 干净工作树
+node scripts/verify-signing-key-backup.mjs
+```
+
+## 1. 先看补丁在目标版本上还适不适用（不组装 300MB）
+
+```bash
+node scripts/check-patch-applicability.mjs --target=<目标上游精确版本>
+# 若本机已有纯净包可加 --pristine=<dir>；国内网络可加 DSH_REGISTRY=https://registry.npmmirror.com
+```
+
+- 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**
+  （functional 层冲突单独汇总），必须逐条读清单。
+- 有断裂的 hunk：用 `node scripts/recount-patches.mjs --dsh-target=<目标名> --pristine=<纯净包根>`
+  重新生成行号正确的补丁，再复跑 applicability。
+
+## 2. 只读核算版本推进
+
+```bash
+node scripts/sync-upstream-release.mjs --plan --upstream <目标上游精确版本>
+```
+
+- 看它打印的九步核算：上游是否可核、`n` 怎么变、`w` 是什么、通道对不对。
+- **上游锚点前进**时，`--apply` 默认会被**显式拒绝**——这是刻意的：锚点前进必须先审
+  `inputs.json` 与补丁重铸，属人与工具的活，不是一条命令能安全代劳的。
+
+## 3. 落台账 / 建键（按 `--plan` 的提示）
+
+按需使用（每一种都先不带 `--apply` 看只读输出，确认后再加 `--apply`）：
+
+```bash
+# 推进期建键：旧键置 dormant、新锚点键 active（builds 留空，首个发布时 n=1）
+node scripts/sync-upstream-release.mjs --advance-key --target <next|alpha>          # 只读
+node scripts/sync-upstream-release.mjs --advance-key --apply --target <next|alpha>  # 真写
+```
+
+`--apply` 带「快照 → 改 → 跑守卫 → 失败自动回滚」，但仍要在执行后手动核对台账 diff。
+
+## 4. 重锁依赖树
+
+```bash
+npm run harness:lockfile     # = node scripts/prepare-harness.mjs --update-lockfile
+```
+
+把新的上游精确版本钉进 lockfile；确认 `harness-locks/dsh-releases.json` 里对应键与版本一致。
+
+## 5. 跑门禁 + 冒烟，然后按 patch 发布流程走
+
+```bash
+npm run gate -- --tier=release
+gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=<next|alpha>   # 两条通道各自验证
+gh run watch
+```
+
+上游升级通常含 `feat`/`!`，最终仍要经过 [publish-patch-release.md](publish-patch-release.md)
+的「派生版本号 → 原子提交 → 打 tag → 发布后回读」。区别只是第 2 步之前多了上面这些工作。
+
+## 回滚
+
+- 台账/版本写错了：`sync-upstream-release.mjs --apply` 失败会**自动回滚**；若已提交，
+  用 `git revert` 而不是 `reset`（保持历史可追溯）。
+- 补丁在新版本上确实无法收敛：**停发**，把结论写进补丁台账，回到上一个可发版本；
+  不要「先发出去再说」——带错补丁的包会让 Harness 启动期直接失败。
