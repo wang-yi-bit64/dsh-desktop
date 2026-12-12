@@ -10,7 +10,7 @@
 
 | 情况 | 旧私钥还在吗 | 能否让老用户平滑升级 |
 |------|---------------|------------------------|
-| **密钥泄露 / 需要换新**（旧私钥仍在你手上） | 在 | **能**，走下面的「桥接发布」 |
+| **密钥泄露 / 需要换新**（旧私钥仍在你手上） | 在 | **大多能**，走下面的「桥接发布」；但仅限在窗口内装上桥接版的客户端，长期离线的需手动安装桥接版/新版 |
 | **私钥彻底丢失**（磁盘坏、误删、从未备份） | 不在 | **不能**。老用户只能手动重装新公钥的安装包 |
 
 > README「Auto-update and the signing key」原文就写明：私钥丢失对现有用户是**不可恢复**的。
@@ -23,7 +23,8 @@
 
 > ⏳ **桥接是有窗口期的，且要覆盖所有通道。** 桥接版必须在 `next`（稳定线）**和** `alpha`
 > 两条通道都发过、并各自保持在通道最新位置足够久（建议至少一个发版周期 / 观察期内无老客户端
-> 报「签名失败」），才能认为老用户已完成迁移。只发一条通道，另一条通道的老客户端会在你切到
+> 报「签名失败」），才能认为**在线用户**已完成迁移——观察期无法证明长期离线的客户端也装上了
+> 桥接版，它们同属下面的「错过窗口」情形。只发一条通道，另一条通道的老客户端会在你切到
 > 新私钥后直接断更——它们没机会装上带新公钥的桥接版。
 >
 > 每通道的 `latest.json` 只指向**该通道最新版**：一旦发出第一个新私钥签名的版本，滚动清单就
@@ -110,24 +111,34 @@
 
 ## C. 备份恢复演练（建议每季度 / 每次轮换前）
 
-`verify-signing-key-backup.mjs` 只做**静态一致性**检查：key id 相同证明主私钥与公钥是一对，
-但**证明不了**备份私钥能解密、能签出被该公钥验证的签名。用一份**离线副本**在临时目录签一个
-一次性文件，再用配置公钥验签——这才是「备份真能救场」的可证伪判据。
+`verify-signing-key-backup.mjs` 只做**静态一致性**检查：key id 一致只说明静态上私钥与公钥
+指向同一密钥，**但证明不了**备份私钥能解密、能签出被该公钥验证的签名。用一份**离线副本**在
+临时目录签一个一次性文件，再用配置公钥验签——这才是「备份真能救场」的可证伪判据。
+
+> ⚠️ **Tauri CLI 的磁盘格式是「外层再包一层 base64」**：`signer generate` 写出的 `.pub`/`.key`
+> 都是 minisign 文档的 base64；`signer sign` 写出的 `.sig` 同样是 minisign 签名的 base64。
+> 所以：私钥直接喂给 `signer sign -f`（它自己会解码），但**验签公钥与 `.sig` 必须先解码**，
+> 否则 `awk 'NR==2'` 取不到公钥行、`minisign -Vm` 也解析不了 `.sig`。下面用 node 解码，跨平台一致。
 
 ```bash
-# 1) 只读复制一份备份私钥（绝不改动备份本体）
+# 1) 只读复制一份备份私钥（绝不改动备份本体）。备份 .key 是 base64 包装的 minisign 文档，
+#    `signer sign -f` 会自行解码，可直接使用
 BK=$(ls -t ~/.tauri/backup/dsh-desktop.key.* | grep -v '\.pub$' | head -1)
 TMP=$(mktemp -d)
 echo "restore-drill $(date -u +%FT%TZ)" > "$TMP/fixture.bin"
 
 # 2) 用备份私钥签名（无口令密钥；若提示口令直接回车）
-npm run tauri -- signer sign -f "$BK" "$TMP/fixture.bin"   # 产出 $TMP/fixture.bin.sig
+#    产出 $TMP/fixture.bin.sig，其内容为 base64 包装的 minisign 签名
+npm run tauri -- signer sign -f "$BK" "$TMP/fixture.bin"
 
-# 3) 用配置公钥（.pub 的 minisign 材料行）验签
-PUBLINE=$(awk 'NR==2{print}' ~/.tauri/dsh-desktop.key.pub)
-minisign -Vm "$TMP/fixture.bin" -x "$TMP/fixture.bin.sig" -P "$PUBLINE"
+# 3) 验签公钥取自配置（唯一权威），解码一次取出 minisign 公钥材料行
+PUBLINE=$(node -e 'const c=require("./src-tauri/tauri.conf.json");const d=Buffer.from(c.plugins.updater.pubkey,"base64").toString("utf8");const l=d.split(/\r?\n/).map(s=>s.trim()).find(s=>s&&!s.startsWith("untrusted comment:")&&!s.startsWith("#"));process.stdout.write(l||"")')
 
-# 4) 清理
+# 4) .sig 也是 base64 包装：先解码成裸 minisign 签名，再交给 minisign 独立验签
+node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64"))' "$TMP/fixture.bin.sig" "$TMP/fixture.bin.minisig"
+minisign -Vm "$TMP/fixture.bin" -x "$TMP/fixture.bin.minisig" -P "$PUBLINE"
+
+# 5) 清理
 rm -rf "$TMP"
 ```
 
