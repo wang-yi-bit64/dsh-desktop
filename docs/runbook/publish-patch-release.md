@@ -9,8 +9,12 @@
 ```bash
 git checkout main && git pull --ff-only
 git status --porcelain          # 必须为空（干净工作树）
-node scripts/verify-signing-key-backup.mjs   # 必须「三方一致」
+node scripts/verify-signing-key-backup.mjs   # 必须「三方一致」（仅公钥比对，见下）
 ```
+
+> ⚠️ 上面的脚本**只比对公钥材料**，不证明私钥存在、可读或能签名。发布机还必须另做一次
+> 私钥「签名 → 验签」恢复测试：用主私钥与备份私钥各签一个一次性测试文件，并都用配置里的公钥验过，
+> 且不得把私钥内容打印到日志里。两份都通过才算备份可用。
 
 确认 GitHub secret `TAURI_SIGNING_PRIVATE_KEY` 仍在（仓库 Settings → Secrets）。没有它，
 release workflow 会在构建前报 `::error::` 退出，但你会在白等一轮之后才发现，所以先看一眼。
@@ -52,12 +56,16 @@ node scripts/sync-upstream-release.mjs --apply     # 快照 → 改 → 跑守�
 
 ## 3. 原子发布提交 + 本地 tag
 
-一个提交里同时落：`package.json` + `Cargo.toml` + `Cargo.lock` + `CHANGELOG.md`。
-分两个提交会让 tag 指向「有版本号、没变更日志」的那个提交，CHANGELOG 从此永久滞后一版。
+一个提交里同时落：`package.json` + `Cargo.toml` + `Cargo.lock` + `CHANGELOG.md`，
+以及 `harness-locks/dsh-releases.json` 台账（本次分配的 `n`/`w` 记在这里）；若 §2 改过 `release-manifest.json` 也一并加入。
+分两个提交会让 tag 指向「有版本号、没变更日志」的那个提交，CHANGELOG 从此永久滞后一版；
+漏掉台账则远端没有这次分配记录，下一次发布会算出同一个序号。
 
 ```bash
 npm run changelog:write            # 重新生成 CHANGELOG 对应段落
-git add package.json Cargo.toml Cargo.lock CHANGELOG.md
+git add package.json Cargo.toml Cargo.lock CHANGELOG.md harness-locks/dsh-releases.json
+# 若 release-manifest.json 有改动，再加：git add release-manifest.json
+git diff --cached --stat           # 核对：必须包含台账 harness-locks/dsh-releases.json 中本次版本的条目
 git commit -m "chore(release): v<版本>"
 git tag "v<版本>"                   # 只打本地 tag；推送与否是人按下发布键的动作
 ```

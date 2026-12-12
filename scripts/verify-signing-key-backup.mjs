@@ -26,6 +26,9 @@
  * 比对的是**公钥材料行**（minisign 文件里 `untrusted comment:` 之后那一行），
  * 不是整份文件——注释行只是给人看的 `key id`，不承载密钥本身。
  *
+ * **仅公钥比对**：本脚本只比对 `.pub` 的公钥材料，**不**读取、不验证私钥本身。
+ * 私钥是否存在、可读、能签名，必须另由发布机做「签名 → 验签」恢复测试（见 runbook）。
+ *
  * **真检查是手动的**：它读的是某台具体机器上的密钥目录，普通检出/CI 机上没有私钥
  * （缺席是正常的），进分档只会得到一条恒定绿或恒定红的零信息步骤。发布机在发版
  * 前手动跑它；CI 用仓库 secret 另行校验（见 README「Auto-update and the signing key」）。
@@ -144,7 +147,7 @@ function realCheck(args) {
 
   const issues = auditKeyBackup({ expectedKeyLine, primaryText, backups })
   if (issues.length === 0) {
-    console.log('  ✅ 公钥 ↔ 主 .pub ↔ 备份三方一致')
+    console.log('  ✅ 公钥 ↔ 主 .pub ↔ 备份三方一致（仅公钥比对；私钥可签名性需另做恢复测试）')
     return 0
   }
   for (const issue of issues) console.error(`  ❌ [${issue.kind}] ${issue.message}`)

@@ -21,8 +21,12 @@
 
   ```bash
   node scripts/verify-signing-key-backup.mjs
-  # 期望：✅ 公钥 ↔ 主 .pub ↔ 备份三方一致
+  # 期望：✅ 公钥 ↔ 主 .pub ↔ 备份三方一致（仅公钥比对）
   ```
+
+  > 该脚本**只检查公钥材料**，不能证明私钥存在、可读或能签名。发布前还需人工做一次
+  > 私钥签名恢复测试：主私钥与至少一份离线备份私钥分别签一个一次性测试文件，并都用配置公钥验签通过；
+  > 过程中不要打印或记录私钥内容。
 
 - **CI secret**：`wang-yi-bit64/dsh-desktop` 仓库已配置 `TAURI_SIGNING_PRIVATE_KEY`（无口令）。
   缺它时 release workflow 会在**昂贵构建之前**以 `::error::` 早退。
