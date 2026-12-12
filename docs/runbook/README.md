@@ -21,9 +21,13 @@
 
   ```bash
   node scripts/verify-signing-key-backup.mjs
-  # 期望：✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致
+  # 期望：✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致（静态一致性）
   # （只备份 .pub 不够：K3/K5 会核对 .key 本体的 key id，私钥被删/换会直接判红）
   ```
+
+  ⚠️ 该脚本**只做静态一致性检查**（key id 相同 ≠ 私钥一定可解密/可签名）。发布前还须按
+  [rotate-signing-key.md](rotate-signing-key.md) §C 做一次**恢复演练**：用备份私钥签一个
+  一次性文件、再用配置公钥验签。
 
 - **CI secret**：`wang-yi-bit64/dsh-desktop` 仓库已配置 `TAURI_SIGNING_PRIVATE_KEY`（无口令）。
   缺它时 release workflow 会在**昂贵构建之前**以 `::error::` 早退。

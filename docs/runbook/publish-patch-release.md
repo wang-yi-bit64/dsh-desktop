@@ -102,8 +102,20 @@ git tag "v<版本>"                   # 只打本地 tag
 git push origin "v<版本>"           # tag 必须加引号；tag 推送即触发 release.yml
 ```
 
-> 若分支保护禁止直推 `main`：把 `$RELEASE_BRANCH` 开成 PR，等 review 合并后**在合并提交上**
-> 重跑第 3 步，再对同一提交打 tag。
+> 若分支保护禁止直推 `main`：把 `$RELEASE_BRANCH` 开成 PR，合并后**必须先把本地 HEAD 切到合并提交**
+> 再重跑第 3 步（否则 dispatch 的 ref 仍是旧提交，验证的不是要发的那一版），最后对同一合并提交打 tag：
+>
+> ```bash
+> git fetch origin main
+> git checkout main && git pull --ff-only          # HEAD 现在 = 合并提交
+> RELEASE_SHA=$(git rev-parse HEAD)
+> # 以 main 为 ref 重跑 ci + 两条 smoke；每次 run 都要核对 headSha 等于 $RELEASE_SHA
+> gh run view <run-id> --json headSha --jq .headSha
+> git tag "v<版本>" "$RELEASE_SHA"                 # tag 指向同一个提交
+> git push origin "v<版本>"
+> ```
+>
+> 验收：三次运行的 `headSha`、tag 指向的提交、本地 `HEAD` 三者必须是同一个 SHA。
 
 ⛔ **不要用 `git push --follow-tags`**（D5 定案）：它会把本机所有「远端没有的」注释 tag 一起推上去，
 可能凭空再造旧版本 Release。若历史上删过远端 tag，先本机 `git tag -d <tag>` 再推。

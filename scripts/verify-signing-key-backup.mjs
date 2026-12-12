@@ -27,7 +27,12 @@
  *
  * 只比 `.pub` 是不够的：私钥被误删/换掉时 `.pub` 可能完好无损，检查照样全绿。
  * 所以 K3/K5 直接读**私钥材料**（minisign 加密私钥里偏移 54 起的 8 字节 `keynum`），
- * 与公钥材料行里偏移 2 起的同一 `keynum` 比对——这才是「真有一把能签出这个公钥的私钥」。
+ * 与公钥材料行里偏移 2 起的同一 `keynum` 比对——这能发现「私钥丢了/换了」。
+ *
+ * ⚠️ **这只是静态一致性检查**：key id 相同证明私钥与公钥是同一对，但**不证明**
+ * 私钥文件能解密、能实际签出可被该公钥验证的签名（文件仍可能损坏/口令错）。发布前
+ * 另做一次**恢复演练**（见 `docs/runbook/rotate-signing-key.md` §C）：用备份私钥签一个
+ * 一次性文件、再用配置公钥验签。
  *
  * 比对的是**密钥材料行**（minisign 文件里 `untrusted comment:` 之后那一行），
  * 不是整份文件——注释行只是给人看的 `key id`，不承载密钥本身。
@@ -227,7 +232,8 @@ function realCheck(args) {
 
   const issues = auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText, backups })
   if (issues.length === 0) {
-    console.log('  ✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致')
+    console.log('  ✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致（静态一致性）')
+    console.log('  ⚠️ 静态检查不证明私钥可签名；发布前请按 rotate-signing-key.md §C 做恢复演练。')
     return 0
   }
   for (const issue of issues) console.error(`  ❌ [${issue.kind}] ${issue.message}`)

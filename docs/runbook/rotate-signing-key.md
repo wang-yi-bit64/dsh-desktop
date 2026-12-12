@@ -25,6 +25,11 @@
 > 两条通道都发过、并各自保持在通道最新位置足够久（建议至少一个发版周期 / 观察期内无老客户端
 > 报「签名失败」），才能认为老用户已完成迁移。只发一条通道，另一条通道的老客户端会在你切到
 > 新私钥后直接断更——它们没机会装上带新公钥的桥接版。
+>
+> 每通道的 `latest.json` 只指向**该通道最新版**：一旦发出第一个新私钥签名的版本，滚动清单就
+> 不再提供旧私钥签名的桥接包。因此**错过窗口（长期离线/未启动）的客户端拿不到自动更新**，
+> 只能手动安装桥接版或后续新版。Release 正文要给出各平台直链，并写明这条手动路径。
+> 若本次是**密钥泄露**而非正常轮换，**不要**为了等老客户端而延长窗口或重发旧键签名包。
 
 1. **备份旧密钥**（别急着删，切到新密钥前它仍要用来签桥接版）：
 
@@ -80,16 +85,55 @@
 
 ## B. 情况二：私钥已丢失（无桥可走）
 
-1. 生成新密钥对（同上第 2 步），更新 `tauri.conf.json` 的 `pubkey` 与 CI secret。
-2. 接受现实：**老用户无法通过自动更新拿到这一版**，因为他们的客户端只认旧公钥。
-3. 发布一个**明显标注「需手动重装」**的版本：在 Release 正文写清原因、给各平台安装包直链、
+1. 生成新密钥对（同上第 2 步）。
+2. **把新私钥晋升为规范路径并做离线备份**（两种轮换路径都不能省）：
+   ```bash
+   mv ~/.tauri/dsh-desktop-new.key      ~/.tauri/dsh-desktop.key
+   cp ~/.tauri/dsh-desktop-new.key.pub  ~/.tauri/dsh-desktop.key.pub
+   TS=$(date +%Y%m%d%H%M%S)
+   cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$TS
+   cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$TS.pub
+   ```
+3. 更新 `tauri.conf.json` 的 `pubkey` 与 CI secret `TAURI_SIGNING_PRIVATE_KEY`，并跑
+   `node scripts/verify-signing-key-backup.mjs` + §C 恢复演练确认可用。
+4. 接受现实：**老用户无法通过自动更新拿到这一版**，因为他们的客户端只认旧公钥。
+5. 发布一个**明显标注「需手动重装」**的版本：在 Release 正文写清原因、给各平台安装包直链、
    提醒用户卸载旧版后重装（或覆盖安装）。这是唯一能让他们回到更新通道的方式。
-4. 事后复盘：把「为什么没有可用备份」写进 `docs/incidents/`，并确认备份流程已修复。
+6. 事后复盘：把「为什么没有可用备份」写进 `docs/incidents/`，并确认备份流程已修复。
+
+## C. 备份恢复演练（建议每季度 / 每次轮换前）
+
+`verify-signing-key-backup.mjs` 只做**静态一致性**检查：key id 相同证明主私钥与公钥是一对，
+但**证明不了**备份私钥能解密、能签出被该公钥验证的签名。用一份**离线副本**在临时目录签一个
+一次性文件，再用配置公钥验签——这才是「备份真能救场」的可证伪判据。
+
+```bash
+# 1) 只读复制一份备份私钥（绝不改动备份本体）
+BK=$(ls -t ~/.tauri/backup/dsh-desktop.key.* | grep -v '\.pub$' | head -1)
+TMP=$(mktemp -d)
+echo "restore-drill $(date -u +%FT%TZ)" > "$TMP/fixture.bin"
+
+# 2) 用备份私钥签名（无口令密钥；若提示口令直接回车）
+npm run tauri -- signer sign -f "$BK" "$TMP/fixture.bin"   # 产出 $TMP/fixture.bin.sig
+
+# 3) 用配置公钥（.pub 的 minisign 材料行）验签
+PUBLINE=$(awk 'NR==2{print}' ~/.tauri/dsh-desktop.key.pub)
+minisign -Vm "$TMP/fixture.bin" -x "$TMP/fixture.bin.sig" -P "$PUBLINE"
+
+# 4) 清理
+rm -rf "$TMP"
+```
+
+- 验签通过（`Signature and comment signature verified`）⇒ 恢复链可用。
+- 失败 ⇒ **备份不可用**：立刻重新备份并排查。这正是演练要提前暴露的故障。
+- 本机若没有 `minisign`，先安装它；`tauri signer sign` 负责签，`minisign` 负责独立验签，
+  两者用的都是 minisign 格式。
 
 ## 轮换后必须做的事
 
 ```bash
-node scripts/verify-signing-key-backup.mjs     # 配置公钥 ↔ 新主私钥/.pub ↔ 新备份私钥/.pub 全一致（K3/K5 核对 key id）
+node scripts/verify-signing-key-backup.mjs     # 静态一致性：配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub（K3/K5 核对 key id）
+# 然后按 §C 做一次恢复演练（tauri signer sign + minisign 验签），确认备份真能签名
 npm run gate -- --tier=release                  # 静态门禁
 ```
 

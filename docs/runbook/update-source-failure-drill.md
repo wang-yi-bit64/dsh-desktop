@@ -71,7 +71,7 @@ cargo test -p dsh-host update_failure
    # 期望页面显示网络类失败（E1005），且提示可重试
    ```
 
-4. **核对日志 / journal**：失败条目应落成 `stage=check`，并且——
+4. **核对日志 / journal**：失败条目应落成 journal 的 `action="failed"` 且带对应 `code`（journal **没有** `stage` 字段），并且——
 
    - 场景 A（404 / 非法 release JSON）：`journal` 的 `action` 为 `"failed"`、`code` 为
      `"E1003"`、`summary` 以 `"check failed: "` 开头（来自 `format!("{stage} failed: {error}")`）；
