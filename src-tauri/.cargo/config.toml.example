@@ -1,0 +1,30 @@
+# 可选：中国大陆的 crates.io 镜像加速。
+#
+# 本文件是模板，**不会被 cargo 直接读取**。复制到 cargo 真正会读的位置
+# （`.cargo/config.toml` 已在 .gitignore 中，不会入库）：
+#
+#   · `npm run bootstrap`（= `cargo check --workspace`，在**仓库根**执行）
+#     → cargo 只读**仓库根**的 `.cargo/config.toml`，成员目录下的它不看：
+#
+#         mkdir -p .cargo && cp src-tauri/.cargo/config.toml.example .cargo/config.toml
+#
+#   · 直接在 `src-tauri/` 里跑 `cargo …` / `tauri dev|build`（Cargo 在该目录找最近配置）
+#     时，再复制一份到成员目录：
+#
+#         cp src-tauri/.cargo/config.toml.example src-tauri/.cargo/config.toml
+#
+# 两处都需要时各复制一份（内容相同）。不需要镜像（CI、海外网络、或已有本地缓存）
+# 时**不要复制**——默认走 crates.io。镜像只是可达性优化，不是项目依赖；强制所有
+# 检出走 rsproxy.cn 会让 CI 与其他地区的构建依赖一个与本项目无关的第三方服务。
+
+[source.crates-io]
+replace-with = 'rsproxy-sparse'
+
+[source.rsproxy]
+registry = "https://rsproxy.cn/crates.io-index"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[net]
+git-fetch-with-cli = true

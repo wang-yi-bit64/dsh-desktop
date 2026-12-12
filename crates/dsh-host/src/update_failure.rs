@@ -331,6 +331,53 @@ mod tests {
         );
     }
 
+    /// 更新源故障演练（M2）：`latest.json` 缺失/404 与端点不可达必须给出**可辨识的
+    /// 错误**，而不是被静默当成「没有新版本」。
+    ///
+    /// 为什么这条要单独钉住：`check()` 返回「无更新」和「检查失败」在旧代码里可能
+    /// 都表现为「页面没变化」——用户以为已是最新，实际是根本没连上。两者的区别
+    /// 必须落在**错误码**上，页面才能说清「你没有更新」还是「检查更新失败」。
+    #[test]
+    fn missing_release_json_is_an_error_not_silent_no_update() {
+        // tauri-plugin-updater 在端点返回 404 / 非 release JSON 时的典型文本。
+        for text in [
+            "Could not fetch a valid release JSON from the remote",
+            "unexpected http status: 404 Not Found",
+            "release json is missing required field: version",
+        ] {
+            let failure = UpdateFailure::classify_at(UpdateStage::Checking, text);
+            // 不得归成网络可重试（那不是「连不上」，是「端点给的东西不对」）。
+            assert_ne!(
+                failure,
+                UpdateFailure::CheckNetwork,
+                "文本 {text:?} 被误判为网络问题"
+            );
+            // 但必须是一个**错误码**，绝不冒充「没有更新」。
+            assert_eq!(
+                failure.code(),
+                codes::UPDATER_UNAVAILABLE,
+                "文本 {text:?} 必须给出可辨识错误码"
+            );
+        }
+    }
+
+    /// 端点不可达属于可重试的网络错误：`E1005`，与「没有更新」明确区分。
+    #[test]
+    fn unreachable_update_endpoint_is_retryable_network_error() {
+        for text in [
+            "error sending request for url (https://example.invalid/latest.json)",
+            "dns error: failed to lookup address information",
+            "connection refused",
+            "request timed out",
+        ] {
+            assert_eq!(
+                UpdateFailure::classify_at(UpdateStage::Checking, text).code(),
+                codes::UPDATE_CHECK_NETWORK,
+                "文本 {text:?} 应判为可重试的网络错误 E1005"
+            );
+        }
+    }
+
     /// 错误码与类别必须与 `codes` 的族号↔类别约定一致（否则 `gate -- ipc-surface`
     /// 的族号测试会红）。
     #[test]

@@ -67,6 +67,14 @@ npm run dev
 
 `npm run dev` 会先把 Harness 运行时组装进 `src-tauri/resources/`（参见 [`scripts/prepare-harness.mjs`](scripts/prepare-harness.mjs)），再启动桌面应用。
 
+想在全新 checkout 上**不组装**那 ~300MB 运行时、只做一次全 workspace 编译检查（也就是 CI 在 `cargo test` 前做的事），运行：
+
+```sh
+npm run bootstrap    # = stub-tauri-resources + cargo check --workspace
+```
+
+`bootstrap` 只写编译期用的桩资源；如果 `src-tauri/resources/` 已存在任何非本脚本生成的桩内容，它会拒绝覆盖（强行覆盖会删掉真实运行时，通常你只需要直接 `cargo check`）。`npm run bootstrap -- --force` **不可用**：npm 会把 `--force` 追加到末尾的 `cargo check --workspace`，stub 收不到。确要丢弃真实树请手工两步：`node scripts/stub-tauri-resources.mjs --force && cargo check --workspace`。crates.io 慢的时候，先把可选的镜像模板复制到**仓库根**：`mkdir -p .cargo && cp src-tauri/.cargo/config.toml.example .cargo/config.toml`。`npm run bootstrap` 在仓库根跑 `cargo check --workspace`，cargo 只读根目录的 `.cargo/config.toml`，成员目录 `src-tauri/.cargo/config.toml` 在根构建中不被读取。若你也会在 `src-tauri/` 里直接跑 `cargo`/`tauri`，再往那里复制一份。两个目标文件都已 gitignore；镜像只是本地加速，绝不作为项目依赖入库。
+
 构建安装包 / 生产二进制产物：
 
 ```sh
@@ -210,7 +218,7 @@ cargo test -p dsh-contracts -p dsh-host -p dsh-host-cli
 ## 说明
 
 - `node_modules/`、`harness-deps/`、`src-tauri/target/` 与 `src-tauri/resources/` 均已被 gitignore；其中 `resources/` 由构建脚本按需组装生成，避免增大仓库体积。
-- 在全新拉取的无资源环境中运行 `cargo check` 或 `cargo test` 前，可先执行 `node scripts/stub-tauri-resources.mjs` 生成桩资源以通过 Tauri 编译期校验。
+- 在全新拉取的无资源环境中运行 `cargo check` 或 `cargo test` 前，可先执行 `npm run bootstrap`（或 `node scripts/stub-tauri-resources.mjs`）生成桩资源以通过 Tauri 编译期校验。
 - **更新端点与签名密钥**：自动更新的更新源为**本仓库**发布页，验签使用**本项目自有**的 minisign 公钥。密钥私钥的存放位置、CI 如何取得、以及一旦丢失会怎样，见[自动更新与签名密钥](#自动更新与签名密钥)。
 
 ## 自动更新与签名密钥

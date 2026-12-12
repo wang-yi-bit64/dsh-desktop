@@ -8,7 +8,7 @@
 > |----|------|------|
 > | **门禁清单** | `scripts/gate-manifest.mjs` | **唯一产地**：门禁的脚本 / 参数 / 分档 / 「为什么有它」。CI 与 release preflight 都从这里派生，不再手抄。⚠️ 条目数**不在这里写死**——它随增删漂，而这一格没有任何守卫；实时条数与分档步数请跑 `npm run gate -- --list`（`npm run gate -- gates` 会打印汇总行） |
 > | **编排器** | `npm run gate`（`scripts/gates.mjs`） | 按分档或按名跑门禁 |
-> | **package.json 入口** | 27 条 | 只留给人用的入口（`dev`/`build`/`gate`/`verify:*`/`version:*`/…）。**门禁不再各占一条 script**——此前 62 条里 41 条是门禁入口 |
+> | **package.json 入口** | 28 条 | 只留给人用的入口（`dev`/`build`/`gate`/`verify:*`/`version:*`/…）。**门禁不再各占一条 script**——此前 62 条里 41 条是门禁入口 |
 >
 > **旧名仍然可用**（兼容层，不是遗漏）：`npm run gate -- verify:claims`、
 > `npm run gate -- claims:self-test`、`npm run gate -- verify:doc-facts --self-test`
@@ -59,6 +59,12 @@ npm run gate -- --tier=ci --dry-run
 
 ### 开发与构建
 ```bash
+# 全新 checkout：写编译桩资源 + 全 workspace 编译检查（CI 在 cargo test 前做同一件事）
+#   已有真实组装树时脚本会拒绝覆盖。⚠️ --force 不能经 `npm run bootstrap` 传入——npm 会把它
+#   追加到末尾的 `cargo check --workspace`，stub 收不到。确要丢弃真实运行时（会删！）请手工两步：
+#     node scripts/stub-tauri-resources.mjs --force && cargo check --workspace
+npm run bootstrap
+
 # 组装资源并启动 Tauri 开发调试环境
 npm run dev
 
