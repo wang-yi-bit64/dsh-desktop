@@ -55,7 +55,7 @@ node scripts/sync-upstream-release.mjs --apply --target "$DSH_TARGET" "${W_ARGS[
 的那个提交，CHANGELOG 从此永久滞后一版。
 
 ```bash
-npm run changelog:write            # 重新生成 CHANGELOG 对应段落
+npm run changelog:write -- --version "<版本>"   # 必须给 --version：段落标题不猜版本号
 git add package.json Cargo.toml Cargo.lock CHANGELOG.md \
         harness-locks/dsh-releases.json release-manifest.json
 git status --porcelain             # 复核：只应含以上文件；多出来的先弄清是什么

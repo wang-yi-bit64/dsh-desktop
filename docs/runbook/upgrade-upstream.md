@@ -26,8 +26,11 @@ UPSTREAM_VERSION=<目标上游精确版本>
 
 # 必须同时给「上游版本」和「本仓通道」两个目标，否则脚本不知道该按谁的台账算
 node scripts/check-patch-applicability.mjs --target="$UPSTREAM_VERSION" --dsh-target="$DSH_TARGET"
-# 若本机已有纯净包可加 --pristine=<dir>；国内网络可加 DSH_REGISTRY=https://registry.npmmirror.com
+# 国内网络可加 DSH_REGISTRY=https://registry.npmmirror.com
 ```
+
+> `check-patch-applicability.mjs` **没有** `--pristine` 参数（它自己按 `DSH_REGISTRY`/默认
+> registry 取包）；`--pristine` 只属于 `recount-patches.mjs`，别在这里照抄。
 
 - 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**
   （functional 层冲突单独汇总），必须逐条读清单。
@@ -48,6 +51,16 @@ node scripts/sync-upstream-release.mjs --plan --upstream "$UPSTREAM_VERSION" --t
   建键步骤见 §3，发布前检查单以 [`docs/release-runbook.md`](../release-runbook.md) §8.5 为准。
 - **上游锚点前进**时，`--apply` 默认会被**显式拒绝**——这是刻意的：锚点前进必须先审
   `inputs.json` 与补丁重铸，属人与工具的活，不是一条命令能安全代劳的。
+
+## 2.5 推进锚点（先做，否则建键读的还是旧锚点）
+
+`--plan` 是只读的，不会改锚点。真正把上游推进一档，要先人工审并更新**目标通道的锚点**：
+
+- `scripts/dsh-targets.mjs` 的 `DSH_TARGETS["$DSH_TARGET"].dshVersion` 改成 `$UPSTREAM_VERSION`；
+- 与之关联的补丁基线 / `inputs.json` 按 [`docs/dsh-upgrade-checklist.md`](../dsh-upgrade-checklist.md) 逐项核对。
+
+改完重跑 §2 的 `--plan`，确认打印的台账核算**点名新版本**（而不是旧锚点）后，再进 §3 建键。
+若跳过这一步，`--advance-key` 会从旧锚点取版本，后续锁文件仍对着旧版本。
 
 ## 3. 落台账 / 建键（按 `--plan` 的提示）
 
@@ -74,10 +87,19 @@ npm run harness:lockfile -- --dsh-target="$DSH_TARGET"   # = prepare-harness.mjs
 
 ```bash
 npm run gate -- --tier=release
-gh workflow run smoke.yml --ref main -f scope=full -f dsh_target="$DSH_TARGET"   # 先验目标通道
-gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=next           # 另一条也应保持绿
-gh run list --branch main                                                       # 逐个 watch
+
+# smoke 必须跑在「含本次升级修改的提交」上：先提交并推送候选分支，再以它为 ref dispatch。
+# 直接 --ref main 只会测远端旧代码，绿了也证明不了新上游能启动。
+UPGRADE_BRANCH="upgrade/$UPSTREAM_VERSION"
+git add -A && git commit -m "chore(upstream): bump to $UPSTREAM_VERSION"
+git push origin "HEAD:refs/heads/$UPGRADE_BRANCH"
+
+gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target="$DSH_TARGET"   # 先验目标通道
+gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target=next            # 另一条也应保持绿
+gh run list --branch "$UPGRADE_BRANCH"                                                      # 逐个 watch
 ```
+
+全绿后把 `$UPGRADE_BRANCH` 合入 `main`（PR 或 fast-forward），再走下面的发布流程。
 
 上游升级通常含 `feat`/`!`，最终仍要经过 [publish-patch-release.md](publish-patch-release.md)
 的「派生版本号 → 原子提交 → 打 tag → 发布后回读」。区别只是第 2 步之前多了上面这些工作。

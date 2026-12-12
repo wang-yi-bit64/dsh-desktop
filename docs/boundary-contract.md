@@ -112,7 +112,7 @@ L5  Compatibility   Provider / Tool-Calling 兼容层（仅在满足复活判据
 |------|------|------|------|
 | 插件崩溃的归因（哪个插件、哪条错误） | L4（进程内 guard） | ✅ `formatFaultDetails` | 只能归因，**不能隔离**；同进程崩溃仍可带走 Harness |
 | 插件进程级隔离（Tier 0/1/2） | 🗄️ 已归档 | 代码已删除 | 不得再自造脱离官方 loader 的「假隔离」（ADR-040） |
-| 安全模式是否隔离插件 | 🗄️ 已知缺口 | 不隔离（ADR-051 / ADR-066） | 不得在 `projectGenerations()` 里加特例分支 |
+| 安全模式是否隔离插件 | 🗄️ 部分隔离（ADR-066 更正 ADR-051） | **web profile 的市场 generation 插件不加载**；**home 级 patch（`$DSH_HOME/cordis.patch.yml`）仍对每个 profile 生效** | 不得在 `projectGenerations()` 里加特例分支；不得另立插件策略权威 |
 | Provider 兼容层 | 🕓 不存在 | 归档设计文档保留恢复判据 | 没有真实消费者就不复活（roadmap §8 决策点 2） |
 
 ### 2.5 构建与发布（跨层，但归属明确）
@@ -140,7 +140,7 @@ L5  Compatibility   Provider / Tool-Calling 兼容层（仅在满足复活判据
 | 更新 | 隔离 shell-origin 对话框、三通道、排水安装 / 失败回退 | `updates.html` + tauri updater + 两运行时通道 | 更新属于 L1；**不得**让 DSH 页面直接操作安装器 |
 | 更新签名 | Windows 硬件令牌 / macOS 公证 | 仅 minisign（OS 签名已裁定不做，ADR-046） | 完整性签名只有一条链；不得宣称 OS 级签名 |
 | 插件策略 | 官方 loader | 官方 loader + 进程内归因 | **同一条挂载路径**；本仓不做第二套注册表 |
-| 安全模式 | 官方实现 | profile + patch 层；**不隔离插件** | 缺口已登记（ADR-051/066），不得用特例补 |
+| 安全模式 | 官方实现 | profile + patch 层；**市场 generation 插件不加载、home 级 patch 仍生效**（ADR-066） | 部分隔离已登记（ADR-051/066），不得用特例补，也不得另立插件策略权威 |
 | 日志 / 诊断 | 官方宿主内部 | L2 `LogRing` + 脱敏诊断包 | 归因结论必须能在无 GUI 下复现（`doctor` / `recover-demo`） |
 | Linux | **不支持** | deb / AppImage 在役 | 这是发行战术差异，不是架构差异（roadmap P1） |
 | 移动端 | 无 | LAN 手机桥（显式配对） | 桥属于 L1；不做公网隧道 |
