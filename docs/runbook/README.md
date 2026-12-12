@@ -44,6 +44,8 @@ node scripts/verify-release-assets.mjs --check-release "v<版本>"
 
 > 不要用 `npm run gate -- release-assets -- --check-release …`：`scripts/gates.mjs` 会把不认识的
 > `--` 参数当用法错误拒掉，`--check-release` 透不进去。直接调上面的 `node …`。
+> 还要抓对应**滚动端点** `releases/download/updater-<rc|alpha>/latest.json`，确认 `version`
+> 与安装包 URL 指向本版——已安装客户端读的是它，不是带版本号的 Release。
 
 细节见 [publish-patch-release.md](publish-patch-release.md) 的「发布后回读」。
 

@@ -73,6 +73,34 @@ function extractKeyLine(text) {
   return null
 }
 
+/**
+ * 把密钥文件文本归一成 minisign 明文文档。
+ *
+ * Tauri CLI `signer generate` 会把整份 minisign 文档再 base64 一层写进 `.pub`/`.key`
+ * （配置里的 `pubkey` 就是 `.pub` 的内容，逐字节相同）。手写的密钥则可能是裸
+ * minisign 文本。两种都要认：
+ *  - 首个非空行以 `untrusted comment:` 开头 ⇒ 已是明文，原样返回；
+ *  - 否则把整段（去空白）当 base64 解码，解出含 `untrusted comment:` 就采用；
+ *  - 都不像就原样返回（交给调用方判空/不匹配，不静默当成功）。
+ */
+function normalizeKeyText(text) {
+  if (text == null) return null
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  const firstLine = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith('#'))
+  if (firstLine && firstLine.startsWith('untrusted comment:')) return text
+  try {
+    const decoded = Buffer.from(trimmed.replace(/\s+/g, ''), 'base64').toString('utf8')
+    if (decoded.includes('untrusted comment:')) return decoded
+  } catch {
+    /* 落到原样返回 */
+  }
+  return text
+}
+
 /** 配置里的 pubkey 是 base64(公钥文件全文)；解出并取密钥行。 */
 function decodeConfigPubkey(base64) {
   if (typeof base64 !== 'string' || base64.length === 0) return null
@@ -83,9 +111,9 @@ function decodeConfigPubkey(base64) {
   }
 }
 
-/** 某份 `.pub` 文本是否与期望公钥一致（只比密钥材料行）。 */
+/** 某份 `.pub` 文本是否与期望公钥一致（先归一，再只比密钥材料行）。 */
 function keysMatch(expectedKeyLine, candidateText) {
-  return Boolean(expectedKeyLine) && extractKeyLine(candidateText) === expectedKeyLine
+  return Boolean(expectedKeyLine) && extractKeyLine(normalizeKeyText(candidateText)) === expectedKeyLine
 }
 
 /**
@@ -109,7 +137,7 @@ function keyIdFromPublicKeyLine(line) {
  * +keynum[8]+sk[64]+chk[32] = 158 字节。长度不符返回 null（不硬判）。
  */
 function keyIdFromSecretKeyText(text) {
-  const line = extractKeyLine(text)
+  const line = extractKeyLine(normalizeKeyText(text))
   if (!line) return null
   try {
     const bytes = Buffer.from(line, 'base64')
@@ -277,6 +305,19 @@ function selfTest() {
   check('公钥 key id 从材料行解析', keyIdFromPublicKeyLine(key) === 'aabbccddeeff0011')
   check('私钥 key id 从材料行解析', keyIdFromSecretKeyText(sec(A)) === 'aabbccddeeff0011')
   check('公钥与私钥 key id 一致', keyIdFromPublicKeyLine(key) === keyIdFromSecretKeyText(sec(A)))
+
+  // Tauri `signer generate` 把整份 minisign 文档再 base64 一层写入 .pub/.key；
+  // 这是真实磁盘格式，必须与裸 minisign 文本同样通过。
+  const wrap = (doc) => Buffer.from(doc, 'utf8').toString('base64')
+  check('Tauri base64 包装的 .pub 可归一后比对', keysMatch(key, wrap(pub(A))))
+  check('Tauri base64 包装的 .key 可解出 key id', keyIdFromSecretKeyText(wrap(sec(A))) === 'aabbccddeeff0011')
+  const wrappedBase = {
+    expectedKeyLine: key,
+    primaryText: wrap(pub(A)),
+    primarySecretText: wrap(sec(A)),
+    backups: [{ name: 'a.pub', text: wrap(pub(A)), secretText: wrap(sec(A)) }],
+  }
+  check('真实 Tauri 磁盘格式（base64 包装）三方一致 → 无问题', auditKeyBackup(wrappedBase).length === 0)
 
   const base = {
     expectedKeyLine: key,

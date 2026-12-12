@@ -73,7 +73,7 @@ npm run dev
 npm run bootstrap    # = stub-tauri-resources + cargo check --workspace
 ```
 
-`bootstrap` 只写编译期用的桩资源；如果 `src-tauri/resources/` 已存在任何非本脚本生成的桩内容，它会拒绝覆盖（强行覆盖会删掉真实运行时，通常你只需要直接 `cargo check`）。`npm run bootstrap -- --force` **不可用**：npm 会把 `--force` 追加到末尾的 `cargo check --workspace`，stub 收不到。确要丢弃真实树请手工两步：`node scripts/stub-tauri-resources.mjs --force && cargo check --workspace`。crates.io 慢的时候，先把可选的镜像模板复制到**仓库根**：`cp src-tauri/.cargo/config.toml.example .cargo/config.toml`。`npm run bootstrap` 在仓库根跑 `cargo check --workspace`，cargo 只读根目录的 `.cargo/config.toml`，成员目录 `src-tauri/.cargo/config.toml` 在根构建中不被读取。若你也会在 `src-tauri/` 里直接跑 `cargo`/`tauri`，再往那里复制一份。两个目标文件都已 gitignore；镜像只是本地加速，绝不作为项目依赖入库。
+`bootstrap` 只写编译期用的桩资源；如果 `src-tauri/resources/` 已存在任何非本脚本生成的桩内容，它会拒绝覆盖（强行覆盖会删掉真实运行时，通常你只需要直接 `cargo check`）。`npm run bootstrap -- --force` **不可用**：npm 会把 `--force` 追加到末尾的 `cargo check --workspace`，stub 收不到。确要丢弃真实树请手工两步：`node scripts/stub-tauri-resources.mjs --force && cargo check --workspace`。crates.io 慢的时候，先把可选的镜像模板复制到**仓库根**：`mkdir -p .cargo && cp src-tauri/.cargo/config.toml.example .cargo/config.toml`。`npm run bootstrap` 在仓库根跑 `cargo check --workspace`，cargo 只读根目录的 `.cargo/config.toml`，成员目录 `src-tauri/.cargo/config.toml` 在根构建中不被读取。若你也会在 `src-tauri/` 里直接跑 `cargo`/`tauri`，再往那里复制一份。两个目标文件都已 gitignore；镜像只是本地加速，绝不作为项目依赖入库。
 
 构建安装包 / 生产二进制产物：
 

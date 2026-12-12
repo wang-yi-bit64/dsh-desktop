@@ -6,7 +6,7 @@
 #   · `npm run bootstrap`（= `cargo check --workspace`，在**仓库根**执行）
 #     → cargo 只读**仓库根**的 `.cargo/config.toml`，成员目录下的它不看：
 #
-#         cp src-tauri/.cargo/config.toml.example .cargo/config.toml
+#         mkdir -p .cargo && cp src-tauri/.cargo/config.toml.example .cargo/config.toml
 #
 #   · 直接在 `src-tauri/` 里跑 `cargo …` / `tauri dev|build`（Cargo 在该目录找最近配置）
 #     时，再复制一份到成员目录：

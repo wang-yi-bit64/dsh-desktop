@@ -46,9 +46,11 @@ node scripts/sync-upstream-release.mjs --plan --upstream "$UPSTREAM_VERSION" --t
 ```
 
 - 看它打印的九步核算：上游是否可核、`n` 怎么变、`w` 是什么、通道对不对。
-- **若目标通道的锚点键还不存在**，`--plan` 会明确报「missing key」并打印一条带
-  `--advance-key --target <...>` 的建议命令——照抄那条命令的 `--target`，别自己猜通道名；
-  建键步骤见 §3，发布前检查单以 [`docs/release-runbook.md`](../release-runbook.md) §8.5 为准。
+- **若目标通道的锚点键还不存在**：锚点未更新前 `--plan` 可能直接报 missing-key 并停下，
+  更新后输出里的命令也可能只是 `<目标>` 占位符，**不能**当成可直接复制执行。通道名一律用
+  已选的 `$DSH_TARGET`；锚点更新见 §2.5、建键见 §3。**先建好新键再重跑 `--plan`**，才能得到
+  完整的版本核算。发布前检查单以 [`docs/release-runbook.md`](../release-runbook.md) §8.5 与
+  [`docs/dsh-upgrade-checklist.md`](../dsh-upgrade-checklist.md) 为准。
 - **上游锚点前进**时，`--apply` 默认会被**显式拒绝**——这是刻意的：锚点前进必须先审
   `inputs.json` 与补丁重铸，属人与工具的活，不是一条命令能安全代劳的。
 
@@ -94,12 +96,20 @@ UPGRADE_BRANCH="upgrade/$UPSTREAM_VERSION"
 git add -A && git commit -m "chore(upstream): bump to $UPSTREAM_VERSION"
 git push origin "HEAD:refs/heads/$UPGRADE_BRANCH"
 
-gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target="$DSH_TARGET"   # 先验目标通道
-gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target=next            # 另一条也应保持绿
-gh run list --branch "$UPGRADE_BRANCH"                                                      # 逐个 watch
+# 无论升级哪条通道，都要在**同一候选分支**上把 next 与 alpha 各跑一次完整 smoke，
+# 且记录两个不同的 run id；把第二条硬写成 next 会在 DSH_TARGET=next 时重复测同一通道。
+OTHER_TARGET=$([ "$DSH_TARGET" = next ] && echo alpha || echo next)
+gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target="$DSH_TARGET"
+gh workflow run smoke.yml --ref "$UPGRADE_BRANCH" -f scope=full -f dsh_target="$OTHER_TARGET"
+RELEASE_SHA=$(git rev-parse HEAD)
+gh run list --branch "$UPGRADE_BRANCH" --json databaseId,headSha,workflowName,conclusion
+# 每个 run 的 headSha 必须 == $RELEASE_SHA，且两条 dsh_target 各不相同
 ```
 
-全绿后把 `$UPGRADE_BRANCH` 合入 `main`（PR 或 fast-forward），再走下面的发布流程。
+全绿、`headSha` 一致、两条通道各一个 run，才把 `$UPGRADE_BRANCH` 合入 `main`（PR 或 fast-forward）。
+
+> ⚠️ 每条 smoke 都要点开 **Linux GUI smoke** 步骤单独确认：它是 `continue-on-error`，
+> Linux 启动失败时 run 整体仍可能是绿的。
 
 上游升级通常含 `feat`/`!`，最终仍要经过 [publish-patch-release.md](publish-patch-release.md)
 的「派生版本号 → 原子提交 → 打 tag → 发布后回读」。区别只是第 2 步之前多了上面这些工作。

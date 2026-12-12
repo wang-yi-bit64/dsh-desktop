@@ -38,6 +38,12 @@ cargo test -p dsh-host update_failure
 在一台可跑 Tauri dev 的机器上，用**临时端点覆盖**制造故障，不污染 `tauri.conf.json`。
 端点的唯一产地是 `scripts/updater-manifest.mjs`；一次 dev 运行可以这样指到本地：
 
+> ⚠️ **安装形态前提（否则 UI 会假阴性）**：`updates.html` 对 `install_mode=portable` 会隐藏
+> 更新按钮、且不拉取状态快照；dev 运行可能被探测为 `portable`/`unknown`。所以
+> **dev 只用来验 journal / 错误码**。要验页面 UI，请用**已安装版**（release 安装包，或
+> `tauri build` 后安装），打开更新页确认是 `installed`（没有 portable 提示）后再触发故障。
+> 另外，环回响应很快：先等页面加载完、事件订阅建立，再点「检查更新」，否则可能错过推送。
+
 1. 写一份临时覆盖配置（构建期 `--config` 会合并进 `plugins.updater`）：
 
    ```bash
@@ -60,7 +66,8 @@ cargo test -p dsh-host update_failure
    # 终端 B：先确认端点确实回 404，再起 dev
    curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/latest.json   # 期望 404
    npm run dev -- --config .updater-config.json
-   # 应用打开后：菜单「检查更新」→ 期望页面显示通用「检查更新失败。」（E1003 无专属文案）
+   # 应用打开后：菜单「检查更新」→ 页面显示通用「检查更新失败。」（E1003 无专属文案）
+   # 若 dev 下页面显示的是 portable 提示/没有更新按钮 ⇒ 跳过 UI 断言，改看 journal（见第 4 步）
    ```
 
 3. **场景 B —— 端点不可达**：先把终端 A 的静态服务器 `Ctrl-C` 停掉，再把端点改成没人监听的

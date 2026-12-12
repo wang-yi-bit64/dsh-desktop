@@ -75,6 +75,8 @@ npm run gate -- --tier=release     # 静态门禁（秒级）
 
 RELEASE_BRANCH="release/v<版本>"
 git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+RELEASE_SHA=$(git rev-parse HEAD)  # 要打 tag 的那个提交
+echo "release candidate: $RELEASE_SHA"
 
 # 三平台静态门禁 + clippy + 单测（跑在发布提交上）
 gh workflow run ci.yml --ref "$RELEASE_BRANCH"
@@ -83,29 +85,42 @@ gh workflow run ci.yml --ref "$RELEASE_BRANCH"
 gh workflow run smoke.yml --ref "$RELEASE_BRANCH" -f scope=full -f dsh_target=next
 gh workflow run smoke.yml --ref "$RELEASE_BRANCH" -f scope=full -f dsh_target=alpha
 
-gh run list --branch "$RELEASE_BRANCH"    # 逐个 gh run watch <run-id> 直到三个都绿
+# 记录三个 run 的 id，并逐个核对 headSha 必须等于 $RELEASE_SHA
+gh run list --branch "$RELEASE_BRANCH" --json databaseId,headSha,workflowName,conclusion
+gh run view <run-id> --json headSha --jq .headSha
 ```
 
-三个都绿、且都显示跑在 `$RELEASE_BRANCH`（即发布提交）上，才继续。
+三个都绿、**每个 run 的 `headSha` 都等于 `$RELEASE_SHA`**，才继续（只按分支名看绿不够：
+rebase 后复用同名分支会留下旧提交的绿灯）。
+
+> ⚠️ **必须点开每次 smoke 的 Linux GUI smoke 步骤单独确认结果**：该步骤是
+> `continue-on-error`，Linux 启动失败时整个 run 仍可能显示绿色。按
+> [`docs/release-runbook.md`](../release-runbook.md) 的发布检查单记录实际结论；失败即停。
 
 ## 4. 打 tag 并推送（禁 `--follow-tags`）
 
 确认 `main` 自你拉取后没有前进；把发布提交快进到 `main`，再推 tag：
 
 ```bash
+set -euo pipefail                    # 任何一步失败立即停：main push 失败不得继续打 tag
+
 git fetch origin main
 git merge-base --is-ancestor origin/main HEAD \
   || { echo "main 已前进，先 rebase 发布提交再重跑第 3 步"; exit 1; }
 
-git push origin "HEAD:refs/heads/main"
-git tag "v<版本>"                   # 只打本地 tag
-git push origin "v<版本>"           # tag 必须加引号；tag 推送即触发 release.yml
+git push origin "HEAD:refs/heads/main"   # 失败则整块中止（含分支保护拒绝）
+git tag "v<版本>" "HEAD"                 # 只打本地 tag，且固定到已核验的提交
+git push origin "v<版本>"                # tag 必须加引号；tag 推送即触发 release.yml
 ```
+
+> 若 `git push origin main` 被拒（分支保护/非快进），**立刻停**：不要继续执行 tag 命令。
+> 改走下面的 PR 路径，或 rebase 后从第 3 步重跑（旧 `$RELEASE_SHA` 作废）。
 
 > 若分支保护禁止直推 `main`：把 `$RELEASE_BRANCH` 开成 PR，合并后**必须先把本地 HEAD 切到合并提交**
 > 再重跑第 3 步（否则 dispatch 的 ref 仍是旧提交，验证的不是要发的那一版），最后对同一合并提交打 tag：
 >
 > ```bash
+> set -euo pipefail
 > git fetch origin main
 > git checkout main && git pull --ff-only          # HEAD 现在 = 合并提交
 > RELEASE_SHA=$(git rev-parse HEAD)
@@ -132,6 +147,22 @@ node scripts/verify-release-assets.mjs --check-release "$TAG"
 > 不要写成 `npm run gate -- release-assets -- --check-release "$TAG"`：`scripts/gates.mjs`
 > 会把任何不认识的 `--` 参数当用法错误拒掉（不会把 `--check-release` 透传给脚本），
 > 直接调上面这条 `node ...`。
+
+**这一步不可省：客户端更新读的是滚动端点，不是带版本号的 Release。** 资产齐全但
+`updater-channel` job 失败时，版本 Release 仍可能通过上面检查，而所有已安装客户端继续看到旧版：
+
+```bash
+CHANNEL=$([ "$DSH_TARGET" = alpha ] && echo alpha || echo rc)   # next → rc，alpha → alpha
+EXPECTED="<版本>"
+curl -fsSL "https://github.com/wang-yi-bit64/dsh-desktop/releases/download/updater-$CHANNEL/latest.json" \
+  | EXPECTED="$EXPECTED" CHANNEL="$CHANNEL" node -e '
+let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+  const j=JSON.parse(s), want=process.env.EXPECTED;
+  if(j.version!==want){console.error(`滚动端点 version=${j.version} != ${want}`);process.exit(1)}
+  if(!s.includes("/download/v"+want+"/")){console.error("滚动端点 installer URL 未指向本版本 tag");process.exit(1)}
+  console.log(`✅ 滚动端点 updater-${process.env.CHANNEL} = ${j.version}，URL 指向 v${want}`)
+})'
+```
 
 再按 [`docs/version-policy.md`](../version-policy.md) §5.3 逐条核：
 
