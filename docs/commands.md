@@ -60,7 +60,9 @@ npm run gate -- --tier=ci --dry-run
 ### 开发与构建
 ```bash
 # 全新 checkout：写编译桩资源 + 全 workspace 编译检查（CI 在 cargo test 前做同一件事）
-#   已有真实组装树时拒绝覆盖，除非加 --force（会删掉真实运行时，通常只需直接 cargo check）
+#   已有真实组装树时脚本会拒绝覆盖。⚠️ --force 不能经 `npm run bootstrap` 传入——npm 会把它
+#   追加到末尾的 `cargo check --workspace`，stub 收不到。确要丢弃真实运行时（会删！）请手工两步：
+#     node scripts/stub-tauri-resources.mjs --force && cargo check --workspace
 npm run bootstrap
 
 # 组装资源并启动 Tauri 开发调试环境

@@ -61,8 +61,15 @@ node scripts/sync-upstream-release.mjs --plan --upstream "$UPSTREAM_VERSION" --t
 - `scripts/dsh-targets.mjs` 的 `DSH_TARGETS["$DSH_TARGET"].dshVersion` 改成 `$UPSTREAM_VERSION`；
 - 与之关联的补丁基线 / `inputs.json` 按 [`docs/dsh-upgrade-checklist.md`](../dsh-upgrade-checklist.md) 逐项核对。
 
-改完重跑 §2 的 `--plan`，确认打印的台账核算**点名新版本**（而不是旧锚点）后，再进 §3 建键。
-若跳过这一步，`--advance-key` 会从旧锚点取版本，后续锁文件仍对着旧版本。
+改完重跑 §2 的 `--plan`，按结果分两种情况处理：
+
+- **新版本的台账键还不存在**时，`--plan` 会报缺键（missing-key）并停下，**不会**打印完整的台账
+  核算——这是预期，不是失败。此时先核对缺键诊断点名的版本是 `$UPSTREAM_VERSION`，再看
+  §3 `--advance-key` 的**只读**输出确认要落的新键/版本，然后进 §3 建键；**建好键后再重跑 `--plan`**
+  才能得到完整核算。
+- 键已存在时，`--plan` 应直接打印完整核算并**点名新版本**（而不是旧锚点），确认后再进 §3。
+
+无论哪种，都必须先完成上面的锚点更新；否则 `--advance-key` 会从旧锚点取版本，后续锁文件仍对着旧版本。
 
 ## 3. 落台账 / 建键（按 `--plan` 的提示）
 
