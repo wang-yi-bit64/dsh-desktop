@@ -13,27 +13,39 @@
 git checkout main && git pull --ff-only
 git status --porcelain            # 干净工作树
 node scripts/verify-signing-key-backup.mjs
+
+# 目标通道选择器（下文命令共用；换终端请重新 export）
+export DSH_TARGET=next            # next 或 alpha
+export DSH_W=                     # 若核算行给出 w 标签则填，否则留空
 ```
 
 ## 1. 先看补丁在目标版本上还适不适用（不组装 300MB）
 
 ```bash
-node scripts/check-patch-applicability.mjs --target=<目标上游精确版本>
+UPSTREAM_VERSION=<目标上游精确版本>
+
+# 必须同时给「上游版本」和「本仓通道」两个目标，否则脚本不知道该按谁的台账算
+node scripts/check-patch-applicability.mjs --target="$UPSTREAM_VERSION" --dsh-target="$DSH_TARGET"
 # 若本机已有纯净包可加 --pristine=<dir>；国内网络可加 DSH_REGISTRY=https://registry.npmmirror.com
 ```
 
 - 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**
   （functional 层冲突单独汇总），必须逐条读清单。
-- 有断裂的 hunk：用 `node scripts/recount-patches.mjs --dsh-target=<目标名> --pristine=<纯净包根>`
+- 有断裂的 hunk：用
+  `node scripts/recount-patches.mjs --dsh-target="$DSH_TARGET" --pristine=<纯净包根>`
   重新生成行号正确的补丁，再复跑 applicability。
 
 ## 2. 只读核算版本推进
 
 ```bash
-node scripts/sync-upstream-release.mjs --plan --upstream <目标上游精确版本>
+if [ -n "${DSH_W:-}" ]; then W_ARGS=(--w "$DSH_W"); else W_ARGS=(); fi
+node scripts/sync-upstream-release.mjs --plan --upstream "$UPSTREAM_VERSION" --target "$DSH_TARGET" "${W_ARGS[@]}"
 ```
 
 - 看它打印的九步核算：上游是否可核、`n` 怎么变、`w` 是什么、通道对不对。
+- **若目标通道的锚点键还不存在**，`--plan` 会明确报「missing key」并打印一条带
+  `--advance-key --target <...>` 的建议命令——照抄那条命令的 `--target`，别自己猜通道名；
+  建键步骤见 §3，发布前检查单以 [`docs/release-runbook.md`](../release-runbook.md) §8.5 为准。
 - **上游锚点前进**时，`--apply` 默认会被**显式拒绝**——这是刻意的：锚点前进必须先审
   `inputs.json` 与补丁重铸，属人与工具的活，不是一条命令能安全代劳的。
 
@@ -43,8 +55,8 @@ node scripts/sync-upstream-release.mjs --plan --upstream <目标上游精确版�
 
 ```bash
 # 推进期建键：旧键置 dormant、新锚点键 active（builds 留空，首个发布时 n=1）
-node scripts/sync-upstream-release.mjs --advance-key --target <next|alpha>          # 只读
-node scripts/sync-upstream-release.mjs --advance-key --apply --target <next|alpha>  # 真写
+node scripts/sync-upstream-release.mjs --advance-key --target "$DSH_TARGET"          # 只读
+node scripts/sync-upstream-release.mjs --advance-key --apply --target "$DSH_TARGET"  # 真写
 ```
 
 `--apply` 带「快照 → 改 → 跑守卫 → 失败自动回滚」，但仍要在执行后手动核对台账 diff。
@@ -52,17 +64,19 @@ node scripts/sync-upstream-release.mjs --advance-key --apply --target <next|alph
 ## 4. 重锁依赖树
 
 ```bash
-npm run harness:lockfile     # = node scripts/prepare-harness.mjs --update-lockfile
+npm run harness:lockfile -- --dsh-target="$DSH_TARGET"   # = prepare-harness.mjs --update-lockfile --dsh-target=…
 ```
 
-把新的上游精确版本钉进 lockfile；确认 `harness-locks/dsh-releases.json` 里对应键与版本一致。
+把新的上游精确版本钉进 lockfile；确认 `harness-locks/dsh-releases.json` 里**对应通道键**
+（`$DSH_TARGET`）的版本一致，而不是改到了另一条通道。
 
 ## 5. 跑门禁 + 冒烟，然后按 patch 发布流程走
 
 ```bash
 npm run gate -- --tier=release
-gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=<next|alpha>   # 两条通道各自验证
-gh run watch
+gh workflow run smoke.yml --ref main -f scope=full -f dsh_target="$DSH_TARGET"   # 先验目标通道
+gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=next           # 另一条也应保持绿
+gh run list --branch main                                                       # 逐个 watch
 ```
 
 上游升级通常含 `feat`/`!`，最终仍要经过 [publish-patch-release.md](publish-patch-release.md)

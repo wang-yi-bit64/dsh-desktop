@@ -555,8 +555,8 @@ export const GATES = [
   {
     name: 'signing-key-backup',
     script: 'scripts/verify-signing-key-backup.mjs',
-    title: '更新签名密钥备份（配置公钥 ↔ 主 .pub ↔ backup/*.pub 三方一致）',
-    why: '更新完整性只压在单对 minisign 密钥上（ADR-046：不接 OS 签名、不做双公钥过渡）。公钥编译进每个已发布二进制，私钥只在发布机 ~/.tauri/dsh-desktop.key；私钥丢失或备份漂移都是**静默**的——构建照过，直到某次发版才暴露，而那时已发布的客户端永远拒绝新版本。此门禁把「配置公钥 / 主私钥旁 .pub / backup/*.pub」三方逐字节比对，在密钥丢失前就能发现缺失或错配。',
+    title: '更新签名密钥备份（配置公钥 ↔ 主私钥/.pub ↔ backup 私钥/.pub 全一致）',
+    why: '更新完整性只压在单对 minisign 密钥上（ADR-046：不接 OS 签名、不做双公钥过渡）。公钥编译进每个已发布二进制，私钥只在发布机 ~/.tauri/dsh-desktop.key；私钥丢失或备份漂移都是**静默**的——构建照过，直到某次发版才暴露，而那时已发布的客户端永远拒绝新版本。此门禁不只比 .pub（.pub 完好而 .key 被删/换时那种比对会全绿）：它还解出公钥/私钥里的 minisign key id 互相比对，确保「真有一把能签出这个公钥的私钥」，且 backup/ 里确有可用的私钥副本。',
     real: { tiers: [], args: [] },
     manual:
       '真检查读某台具体机器的密钥目录（默认 ~/.tauri，可用 --key-dir 覆盖）；普通检出与 CI 机没有私钥，缺席是正常的，进分档只会得到恒定绿/红的零信息步骤。发布机发版前手动跑：node scripts/verify-signing-key-backup.mjs。self-test 保持纯逻辑。',

@@ -21,11 +21,17 @@
 思路：**用旧密钥签一个「携带新公钥」的桥接版本**发给老用户；老用户装上桥接版后，其内置公钥
 变成新的，之后的更新就能用新密钥签。整个过程仍然只有一对「当前有效」密钥，不违反 ADR-046。
 
-1. **备份旧密钥**（别急着删）：
+> ⏳ **桥接是有窗口期的，且要覆盖所有通道。** 桥接版必须在 `next`（稳定线）**和** `alpha`
+> 两条通道都发过、并各自保持在通道最新位置足够久（建议至少一个发版周期 / 观察期内无老客户端
+> 报「签名失败」），才能认为老用户已完成迁移。只发一条通道，另一条通道的老客户端会在你切到
+> 新私钥后直接断更——它们没机会装上带新公钥的桥接版。
+
+1. **备份旧密钥**（别急着删，切到新密钥前它仍要用来签桥接版）：
 
    ```bash
-   cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$(date +%Y%m%d%H%M%S)
-   cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$(date +%Y%m%d%H%M%S).pub
+   TS=$(date +%Y%m%d%H%M%S)
+   cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$TS
+   cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$TS.pub
    ```
 
 2. **生成新密钥对**（无口令，与 CI secret 用法一致）：
@@ -36,15 +42,41 @@
    ```
 
 3. **桥接版本**：把 `src-tauri/tauri.conf.json` → `plugins.updater.pubkey` 改成**新公钥**，
-   但**先用旧私钥签名**构建这一版并发布（这是唯一一次「配置里是新公钥、签名用旧私钥」的版本）。
-   老客户端用旧公钥验签 → 通过 → 装上后内置公钥变成新的。
+   但**先用旧私钥签名**构建这一版，并在**两条通道**上各发布一次（`next` 与 `alpha`）。
+   这是唯一一次「配置里是新公钥、签名用旧私钥」的版本。老客户端用旧公钥验签 → 通过 →
+   装上后内置公钥变成新的。
 
    > ⚠️ 这一版的签名必须用旧私钥，否则老客户端会拒绝安装，桥就断了。
+   > ⚠️ 此时若跑 `verify-signing-key-backup` 会（正确地）报 `private-mismatch`：配置是新公钥、
+   > 主私钥还是旧的。这是桥接窗口的**预期状态**，不是配置坏了——别慌，按第 4、5 步收口。
 
-4. **切换正式密钥**：桥接版发布并确认老用户可升级后，把 CI secret
-   `TAURI_SIGNING_PRIVATE_KEY` 换成新私钥内容，之后所有版本都用新私钥签。
+4. **切到新密钥并晋升到规范路径**：两条通道的桥接版都发布、且过了上面的观察窗口后：
+
+   ```bash
+   # 4a. 把新私钥晋升为规范路径（旧的已在第 1 步备份）
+   mv ~/.tauri/dsh-desktop-new.key      ~/.tauri/dsh-desktop.key
+   cp ~/.tauri/dsh-desktop-new.key.pub  ~/.tauri/dsh-desktop.key.pub
+
+   # 4b. 给新私钥做离线备份（.key 与 .pub 都要，checker 的 K5 要求有 .key 副本）
+   TS=$(date +%Y%m%d%H%M%S)
+   cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$TS
+   cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$TS.pub
+   ```
+
+   然后把 CI secret `TAURI_SIGNING_PRIVATE_KEY` 换成**新私钥内容**，之后所有版本都用新私钥签。
+   旧私钥不要立刻删，留到观察期确认无回滚需求后再处置。
 
 5. **回读验证**：按 [publish-patch-release.md](publish-patch-release.md) §5 核对桥接版与后续版本。
+   核对要点：桥接版的签名能被**旧公钥**验证（老客户端才装得上）；桥接之后的新版签名能被
+   **新公钥**验证。两条通道都要各验一份。
+
+6. **收口自检**：
+
+   ```bash
+   node scripts/verify-signing-key-backup.mjs
+   # 切到新密钥后必须重新变绿：配置公钥 ↔ 新主私钥/.pub ↔ 新备份私钥/.pub 全一致
+   ```
+
 
 ## B. 情况二：私钥已丢失（无桥可走）
 
@@ -57,7 +89,7 @@
 ## 轮换后必须做的事
 
 ```bash
-node scripts/verify-signing-key-backup.mjs     # 配置公钥 ↔ 新主 .pub ↔ 新备份 三方一致
+node scripts/verify-signing-key-backup.mjs     # 配置公钥 ↔ 新主私钥/.pub ↔ 新备份私钥/.pub 全一致（K3/K5 核对 key id）
 npm run gate -- --tier=release                  # 静态门禁
 ```
 

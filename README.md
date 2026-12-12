@@ -73,7 +73,7 @@ To compile-check the whole Rust workspace on a fresh checkout **without** assemb
 npm run bootstrap    # = stub-tauri-resources + cargo check --workspace
 ```
 
-`bootstrap` only writes dummy compile-time resources; it refuses to overwrite an already-assembled `src-tauri/resources/` tree unless you pass `--force` (which would delete the real runtime — normally you just want `cargo check` directly). On a network where crates.io is slow, copy the optional mirror template first: `cp src-tauri/.cargo/config.toml.example src-tauri/.cargo/config.toml` (that file is gitignored; the mirror is a local speedup, never a committed dependency).
+`bootstrap` only writes dummy compile-time resources; it refuses to overwrite anything non-empty in `src-tauri/resources/` that isn't its own stub unless you pass `--force` (which would delete a real runtime — normally you just want `cargo check` directly). On a network where crates.io is slow, copy the optional mirror template to **the repo root** first: `cp src-tauri/.cargo/config.toml.example .cargo/config.toml`. `npm run bootstrap` runs `cargo check --workspace` from the repo root, and cargo only reads the root `.cargo/config.toml` there — a member-local `src-tauri/.cargo/config.toml` is ignored. If you also run `cargo`/`tauri` inside `src-tauri/`, copy it there too. Both target files are gitignored; the mirror is a local speedup, never a committed dependency.
 
 To build an installer or production release:
 

@@ -21,7 +21,8 @@
 
   ```bash
   node scripts/verify-signing-key-backup.mjs
-  # 期望：✅ 公钥 ↔ 主 .pub ↔ 备份三方一致
+  # 期望：✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致
+  # （只备份 .pub 不够：K3/K5 会核对 .key 本体的 key id，私钥被删/换会直接判红）
   ```
 
 - **CI secret**：`wang-yi-bit64/dsh-desktop` 仓库已配置 `TAURI_SIGNING_PRIVATE_KEY`（无口令）。
@@ -34,8 +35,11 @@
 就把 Release 建出来并公开。每次发布后都要跑：
 
 ```bash
-npm run gate -- release-assets -- --check-release "v<版本>"
+node scripts/verify-release-assets.mjs --check-release "v<版本>"
 ```
+
+> 不要用 `npm run gate -- release-assets -- --check-release …`：`scripts/gates.mjs` 会把不认识的
+> `--` 参数当用法错误拒掉，`--check-release` 透不进去。直接调上面的 `node …`。
 
 细节见 [publish-patch-release.md](publish-patch-release.md) 的「发布后回读」。
 

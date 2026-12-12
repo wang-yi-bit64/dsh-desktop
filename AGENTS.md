@@ -58,7 +58,7 @@
 
 - **Rust 工具链**：**唯一产地是 `Cargo.toml` 的 `rust-version`**（当前 `1.90`；Tauri 2.12 起上调，旧值 1.85 源于 `idna_adapter` 的 edition 2024）。README 的「前置条件」与此同步。
 - **Tauri 资源校验**：全新 checkout 用一行 `npm run bootstrap`（= `stub-tauri-resources` + `cargo check --workspace`）。
-- **区域镜像**：`src-tauri/.cargo/config.toml` **不入库**（rsproxy.cn 只是可选的加速镜像，不应强制所有检出/CI 走它）；模板在 `src-tauri/.cargo/config.toml.example`，需要时复制过去。
+- **区域镜像**：`.cargo/config.toml` **不入库**（rsproxy.cn 只是可选的加速镜像，不应强制所有检出/CI 走它）；模板在 `src-tauri/.cargo/config.toml.example`。注意 cargo 只读**执行目录所在 workspace 根**的配置：`npm run bootstrap` 在仓库根跑 `cargo check --workspace`，镜像必须复制到**仓库根** `.cargo/config.toml`；只有直接在 `src-tauri/` 里跑 cargo/tauri 时才复制到 `src-tauri/.cargo/config.toml`。两处都需要就各复制一份。
 - **Node 执行路径**：产物运行内置 `src-tauri/resources/node/` 下的 Node（Windows 带 `.exe`）。
 - **页面跳转**：Webview 先加载 `frontend/index.html` 启动屏并监听 `harness://status`；Token 就绪后由 Rust 导航到本地 Harness 页。
 - **编译产物清理**：**只允许 `cargo clean`**。禁止用文件删除工具（`rm -rf` / `Remove-Item` / `Directory.Delete` / 资源管理器）直接删 `target/`——删除会触发 WorkBuddy 的「删除前备份」，把整个 `target/` 复制一份进 C 盘会话目录（`.workbuddy/workspace/sessions/<id>/modify_backup/`）。2026-11-02 因此一次性吃掉 31GB C 盘空间：删除耗时 17 分钟，且空间**不降反升**（删掉 31GB、新会话又备份 31.5GB）。

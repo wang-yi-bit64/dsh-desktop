@@ -15,7 +15,7 @@
 // `prepare:harness` still produces that for bundling (CI build job) and for real
 // `npm run dev/build` runs. `npm run bootstrap` = this script + `cargo check`.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,21 +23,37 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = join(root, 'build')
 const resources = join(root, 'src-tauri', 'resources')
 
-// Safety rail for `npm run bootstrap`: this script wipes resources/ wholesale,
-// so running it after a real `prepare:harness` would destroy the assembled
-// 300 MB runtime. A real tree has a node binary AND the @deepseek-ai tree;
-// the stub only ever has .gitkeep placeholders. --force is the explicit
-// opt-in for "I really mean to throw the assembled tree away".
+// Safety rail for `npm run bootstrap`: this script wipes resources/ wholesale.
+// Only a *verified* stub tree may be replaced without `--force`. Everything
+// else that is non-empty — a fully assembled Harness runtime, a standalone
+// `resources/runtime/` payload, or a partial/unknown tree — is protected:
+// deleting it destroys 100s of MB and is not what a compile check wants.
+//
+// "Verified stub" = the MANIFEST.json this script itself writes (assembledAt
+// 'ci-stub'). A real assembly writes a different manifest, so the marker
+// distinguishes the two without relying on any single binary being present.
 const force = process.argv.includes('--force')
-const nodeBinary = join(resources, 'node', process.platform === 'win32' ? 'node.exe' : 'node')
-const looksAssembled =
-  existsSync(nodeBinary) && existsSync(join(resources, 'harness', 'node_modules', '@deepseek-ai'))
-if (looksAssembled && !force) {
+
+function isVerifiedStub(dir) {
+  const manifest = join(dir, 'MANIFEST.json')
+  if (!existsSync(manifest)) return false
+  try {
+    return JSON.parse(readFileSync(manifest, 'utf8')).assembledAt === 'ci-stub'
+  } catch {
+    return false
+  }
+}
+
+const existing = existsSync(resources) ? readdirSync(resources) : []
+const nonEmpty = existing.length > 0
+const protectedTree = nonEmpty && !isVerifiedStub(resources)
+if (protectedTree && !force) {
   console.error(
-    '[stub-tauri-resources] src-tauri/resources/ 看起来是一棵真实的组装树' +
-      '（有 node 二进制与 harness/node_modules/@deepseek-ai）。\n' +
-      '  拒绝用编译桩覆盖它——那会删掉 300MB 运行时。\n' +
-      '  如果确实要丢弃，重跑并加 --force；只编译请直接 cargo check。'
+    '[stub-tauri-resources] src-tauri/resources/ 已存在内容，且不是本脚本生成的编译桩' +
+      `（${existing.length} 项，无 assembledAt=ci-stub 的 MANIFEST.json）。\n` +
+      '  它可能是真实的 Harness 运行时、单独的 primary runtime 载荷，或一棵不完整的树；\n' +
+      '  用编译桩覆盖会把这些内容删掉。\n' +
+      '  确实要丢弃请重跑并加 --force；只想编译请直接 cargo check。'
   )
   process.exit(1)
 }

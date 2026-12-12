@@ -9,76 +9,117 @@
 ```bash
 git checkout main && git pull --ff-only
 git status --porcelain          # 必须为空（干净工作树）
-node scripts/verify-signing-key-backup.mjs   # 必须「三方一致」
+node scripts/verify-signing-key-backup.mjs   # 必须「配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub」全一致
 ```
 
 确认 GitHub secret `TAURI_SIGNING_PRIVATE_KEY` 仍在（仓库 Settings → Secrets）。没有它，
 release workflow 会在构建前报 `::error::` 退出，但你会在白等一轮之后才发现，所以先看一眼。
 
-## 1. 发布前门禁 + 两轮人工验证
-
-日常提交不触发 CI，Release 的 preflight 只跑静态门禁、看不见运行时行为。所以打 tag 前必须手动补齐：
+**本次发布的通道选择器**（下面所有命令共用；换终端请重新 `export`）：
 
 ```bash
-npm run gate -- --tier=release     # 静态门禁（秒级）
-
-# 三平台静态门禁 + clippy + 单测
-gh workflow run ci.yml --ref main
-
-# 真实组装 + 打包 + 冒烟：两条通道都要跑（默认只跑 next，别只跑一次就以为验完）
-gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=next
-gh workflow run smoke.yml --ref main -f scope=full -f dsh_target=alpha
-
-gh run watch    # 三个都绿，且都跑在「将要打 tag 的那个提交」上，才继续
+export DSH_TARGET=next      # next（稳定线）或 alpha（预发布线）
+export DSH_W=               # 若 --plan 核算行给出 w 标签（如 zh-cn）则填它；没有就留空
 ```
 
-## 2. 派生版本号（不手填）
+`DSH_TARGET` 决定合成版本里的通道段、`smoke` 的目标、以及 Release 是否 `prerelease`；
+`DSH_W` 决定 `+<w>` 段。两者都不该在命令里手写死，避免「跑的是 next、发的是 alpha」。
+
+## 1. 派生版本号（不手填）
 
 桌面版本号是**合成号**（ADR-061）：`<上游精确版本>.<n>[+<w>]`，`n` 由台账
 `harness-locks/dsh-releases.json` 推出，**不允许手填**。先只读核算：
 
 ```bash
-node scripts/sync-upstream-release.mjs --plan      # 默认只读，不落盘；核对要写出的 n / w
+if [ -n "${DSH_W:-}" ]; then W_ARGS=(--w "$DSH_W"); else W_ARGS=(); fi
+
+node scripts/sync-upstream-release.mjs --plan --target "$DSH_TARGET" "${W_ARGS[@]}"
+# 默认只读，不落盘；核对要写出的 n / w / 通道
 ```
 
 若 `release-manifest.json` 缺失或 `releaseType`/`breaking`/`n`/`w` 与核算不符，按提示补齐后重跑。
 `--plan` 全绿后再真写：
 
 ```bash
-node scripts/sync-upstream-release.mjs --apply     # 快照 → 改 → 跑守卫 → 失败自动回滚
+node scripts/sync-upstream-release.mjs --apply --target "$DSH_TARGET" "${W_ARGS[@]}"
+# 快照 → 改 → 跑守卫 → 失败自动回滚
 ```
 
 > `--apply` 在**上游锚点前进**时会显式拒绝——那属于上游升级，先走 [upgrade-upstream.md](upgrade-upstream.md)。
 
-## 3. 原子发布提交 + 本地 tag
+## 2. 原子发布提交（先不推 tag）
 
-一个提交里同时落：`package.json` + `Cargo.toml` + `Cargo.lock` + `CHANGELOG.md`。
-分两个提交会让 tag 指向「有版本号、没变更日志」的那个提交，CHANGELOG 从此永久滞后一版。
+一个提交里同时落：`package.json` + `Cargo.toml` + `Cargo.lock` + `CHANGELOG.md`，**以及**
+`--apply` 写过的 `harness-locks/dsh-releases.json` 与 `release-manifest.json`。
+少提交台账/清单会让远端校验回读到旧 `n`/旧版本；分两个提交会让 tag 指向「有版本号、没变更日志」
+的那个提交，CHANGELOG 从此永久滞后一版。
 
 ```bash
 npm run changelog:write            # 重新生成 CHANGELOG 对应段落
-git add package.json Cargo.toml Cargo.lock CHANGELOG.md
+git add package.json Cargo.toml Cargo.lock CHANGELOG.md \
+        harness-locks/dsh-releases.json release-manifest.json
+git status --porcelain             # 复核：只应含以上文件；多出来的先弄清是什么
 git commit -m "chore(release): v<版本>"
-git tag "v<版本>"                   # 只打本地 tag；推送与否是人按下发布键的动作
 ```
 
-## 4. 两步推送（禁 `--follow-tags`）
+> 如果某文件本次确实没变（`git add` 报 pathspec 不存在），从上面列表去掉它即可；
+> **但不允许**把变过的台账/清单漏在提交外。
+
+## 3. 在「发布提交」上跑门禁 + 两轮人工验证
+
+关键点：CI / smoke **必须跑在即将打 tag 的那个提交上**。所以先把发布提交推到一条临时分支
+（不推 tag、不动 `main`），以此分支为 `ref` dispatch；全绿后再落到 `main`。
 
 ```bash
-git push origin main:main
+npm run gate -- --tier=release     # 静态门禁（秒级）
+
+RELEASE_BRANCH="release/v<版本>"
+git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+
+# 三平台静态门禁 + clippy + 单测（跑在发布提交上）
+gh workflow run ci.yml --ref "$RELEASE_BRANCH"
+
+# 真实组装 + 打包 + 冒烟：两条通道都要跑（默认只跑 next，别只跑一次就以为验完）
+gh workflow run smoke.yml --ref "$RELEASE_BRANCH" -f scope=full -f dsh_target=next
+gh workflow run smoke.yml --ref "$RELEASE_BRANCH" -f scope=full -f dsh_target=alpha
+
+gh run list --branch "$RELEASE_BRANCH"    # 逐个 gh run watch <run-id> 直到三个都绿
+```
+
+三个都绿、且都显示跑在 `$RELEASE_BRANCH`（即发布提交）上，才继续。
+
+## 4. 打 tag 并推送（禁 `--follow-tags`）
+
+确认 `main` 自你拉取后没有前进；把发布提交快进到 `main`，再推 tag：
+
+```bash
+git fetch origin main
+git merge-base --is-ancestor origin/main HEAD \
+  || { echo "main 已前进，先 rebase 发布提交再重跑第 3 步"; exit 1; }
+
+git push origin "HEAD:refs/heads/main"
+git tag "v<版本>"                   # 只打本地 tag
 git push origin "v<版本>"           # tag 必须加引号；tag 推送即触发 release.yml
 ```
 
+> 若分支保护禁止直推 `main`：把 `$RELEASE_BRANCH` 开成 PR，等 review 合并后**在合并提交上**
+> 重跑第 3 步，再对同一提交打 tag。
+
 ⛔ **不要用 `git push --follow-tags`**（D5 定案）：它会把本机所有「远端没有的」注释 tag 一起推上去，
 可能凭空再造旧版本 Release。若历史上删过远端 tag，先本机 `git tag -d <tag>` 再推。
+发布后用 `git push origin --delete "$RELEASE_BRANCH"` 清掉临时分支。
 
 ## 5. 发布后回读（唯一可信的成功判据）
 
 ```bash
 TAG="v<版本>"
-npm run gate -- release-assets -- --check-release "$TAG"
+node scripts/verify-release-assets.mjs --check-release "$TAG"
 # 期望：✅ Release 资产清单完整（13 项 = 9 安装包 + latest.json + 3 便携版）
 ```
+
+> 不要写成 `npm run gate -- release-assets -- --check-release "$TAG"`：`scripts/gates.mjs`
+> 会把任何不认识的 `--` 参数当用法错误拒掉（不会把 `--check-release` 透传给脚本），
+> 直接调上面这条 `node ...`。
 
 再按 [`docs/version-policy.md`](../version-policy.md) §5.3 逐条核：
 
@@ -95,6 +136,7 @@ npm run gate -- release-assets -- --check-release "$TAG"
 | 现象 | 原因 | 处理 |
 |------|------|------|
 | release job 构建前报 `TAURI_SIGNING_PRIVATE_KEY is not set` | secret 缺失 | 补 secret 后重跑 |
+| `verify-signing-key-backup` 报 `private-missing` | 只有 `.pub`，私钥本体没了 | 从离线 `.key` 备份恢复到 `~/.tauri/dsh-desktop.key` 并重跑 |
 | 资产缺 `latest.json` | 手工上传时漏了 | 重新用 workflow 出包，或补传 `latest.json` |
 | 资产数少了便携版 3 项 | `portable` job（Windows 独占）失败且**静默** | 打开该 job 日志修 Windows 构建后重跑 |
 | `url` 回读 404 | `+` 编码问题 | 按 version-policy §5.3 修 `updater-manifest` 的 URL 生成 |

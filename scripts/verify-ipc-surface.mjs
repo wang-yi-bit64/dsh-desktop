@@ -718,50 +718,67 @@ function parseFrontendPages() {
 }
 
 /**
- * 纯判定：`bundle.resources` 里以 `.html` 结尾的条目，必须是 frontend 下真实
- * 存在、且可达的页面。
+ * 不透明运行时载荷树：这些目录是上游/运行时原样打包的整棵树，内容不由本仓
+ * 逐文件审计（可能是 python/office 语法高亮等第三方资源，甚至含 .html）。
+ * 只有**壳层自有**的资源条目才逐条检查。
+ */
+const OPAQUE_RUNTIME_PREFIXES = [
+  'resources/bin/',
+  'resources/node/',
+  'resources/harness/',
+  'resources/runtime/',
+]
+
+function isOpaqueRuntimeEntry(entry) {
+  return OPAQUE_RUNTIME_PREFIXES.some((prefix) => entry.startsWith(prefix))
+}
+
+/**
+ * 纯判定：`bundle.resources` **不得**携带任何 HTML 页面。
  *
  * 为什么需要这条：`build/` 曾长期放着 `splash.html` / `plugin-recovery.html`
  * 的**第二份拷贝**，既进了 `bundle.resources` 又和 `frontend/` 里的真页并存。
  * 两份同名页只有一个会被窗口加载，另一份只会随包体发出去、日后漂移。编译期
- * 看不出任何问题——build.rs 只校验 glob 能匹配到文件。删掉重复页（批次 L4）
- * 之后，这条守卫负责防止有人再把一份「打包了但没人导航到」的页面塞回来。
+ * 看不出任何问题——build.rs 只校验 glob 能匹配到文件。
  *
- * 判定规则：
- * 1. `bundle.resources` 必须能解析出 ≥1 条（0 条 = 解析器失效或文件被掏空，判红，
+ * 页面一律由 `frontendDist`（`src-tauri/frontend/`）提供，绝不进
+ * `bundle.resources`。所以判据不按「basename 是否与 frontend 同名」来放行——
+ * 那样 `resources/anything.html` 只要撞名/改名就能溜过。规则简化成：
+ *
+ * 1. `bundle.resources` 必须能解析出 ≥1 条（0 条 = 解析器失效或配置被掏空，判红，
  *    不让守卫空转）；
- * 2. `*.html` 条目**不得**是通配 glob（`*` `?` `[` `{`）——glob 没法逐项证明存在；
- * 3. 每个页面条目必须存在于 `pages`（frontend/ 下真实文件）；
- * 4. 每个页面条目必须可达（被 `local_page` 指向，或列在 `ALLOW_UNREACHABLE_PAGES`）。
- * @param {{resources: string[], pages: string[], reachable: string[]}} input
+ * 2. **任何** shell 自有的 `.html`/`.htm` 字面条目 → 判红（不论文件名）；
+ * 3. shell 自有的通配 glob（`*` `?` `[` `{`）→ 判红：glob 无法逐项证明不含页面，
+ *    要么改成逐条列举，要么把整棵树登记为不透明运行时载荷；
+ * 4. 不透明运行时载荷树（`resources/{bin,node,harness,runtime}/`）豁免——那是
+ *    原样打包的第三方运行时，不是本仓产出的页面。
+ * @param {{resources: string[]}} input
  * @returns {Array<{kind: string, entry?: string, message: string}>}
  */
-function auditBundlePages({ resources, pages, reachable }) {
+function auditBundlePages({ resources }) {
   const issues = []
   if (!Array.isArray(resources) || resources.length === 0) {
     issues.push({ kind: 'resources-empty', message: 'bundle.resources 解析出 0 条——配置被掏空或解析器失效，E9 无法作答' })
     return issues
   }
-  if (!Array.isArray(pages) || pages.length === 0) {
-    issues.push({ kind: 'pages-empty', message: 'frontend/ 下解析出 0 个页面——E9 无法作答' })
-  }
-  const pageSet = new Set(pages)
-  const reachableSet = new Set(reachable)
   for (const entry of resources) {
     if (typeof entry !== 'string') continue
+    if (isOpaqueRuntimeEntry(entry)) continue
     const isGlob = /[*?[\]{}]/.test(entry)
     if (isGlob) {
-      if (/\.html?$/i.test(entry)) {
-        issues.push({ kind: 'page-glob', entry, message: `bundle.resources 用 glob 收页面（${entry}）——无法逐项证明存在，请改为逐条列举` })
-      }
+      issues.push({
+        kind: 'page-glob',
+        entry,
+        message: `bundle.resources 用 shell 自有 glob（${entry}）——无法证明它不会收进页面；请改为逐条列举，或把整棵树登记为不透明运行时载荷`,
+      })
       continue
     }
-    if (!/\.html?$/i.test(entry)) continue
-    const name = entry.split('/').pop()
-    if (!pageSet.has(name)) {
-      issues.push({ kind: 'page-missing', entry, message: `bundle.resources 打包了页面 ${entry}，但 src-tauri/frontend/ 下没有 ${name}` })
-    } else if (!reachableSet.has(name)) {
-      issues.push({ kind: 'page-unreachable', entry, message: `bundle.resources 打包了页面 ${entry}，但没有任何 local_page 指向它——它会随包发出却不可达` })
+    if (/\.html?$/i.test(entry)) {
+      issues.push({
+        kind: 'page-bundled',
+        entry,
+        message: `bundle.resources 打包了 HTML 页面 ${entry}——页面必须由 frontendDist 提供，不得进 bundle.resources（重复页/漂移风险）`,
+      })
     }
   }
   return issues
@@ -963,8 +980,7 @@ function run() {
   if (Array.isArray(bundleResources)) {
     const pageEntries = bundleResources.filter((e) => typeof e === 'string' && /\.html?$/i.test(e))
     notes.push(`打包资源：bundle.resources ${bundleResources.length} 条 · 其中页面 ${pageEntries.length} 个`)
-    const reachable = [...pageTargets, ...Object.keys(ALLOW_UNREACHABLE_PAGES)]
-    for (const issue of auditBundlePages({ resources: bundleResources, pages, reachable })) {
+    for (const issue of auditBundlePages({ resources: bundleResources })) {
       error('E9', issue.message)
     }
   } else if (confText) {
@@ -1191,44 +1207,44 @@ function selfTest() {
     brokenBodies.length === 1 && brokenBodies[0].unparsed === '函数体花括号不配对'
   )
 
-  // --- E9：打包页面必须存在且可达 ---
+  // --- E9：bundle.resources 不得携带 HTML 页面 ---
   //
   // 这条自检的意义：E9 平时几乎恒绿（本仓现在没有任何页面进 bundle.resources），
-  // 恒绿的检查最容易退化成空转。夹具钉死「非页面资源不误报」「页面缺失/不可达/
-  // glob 三种病都能报」「资源清单为空必须判红」——任何一条写歪都会立刻在这里响。
-  const e9 = (resources, pages, reachable) => auditBundlePages({ resources, pages, reachable })
+  // 恒绿的检查最容易退化成空转。夹具钉死「非页面资源不误报」「任何 HTML 字面量都判红
+  // （不看 basename）」「shell 自有 glob 无法审计就判红」「不透明运行时树豁免」
+  // 「资源清单为空必须判红」——任何一条写歪都会立刻在这里响。
+  const e9 = (resources) => auditBundlePages({ resources })
   check(
     'E9 夹具：非页面资源不产生问题',
-    e9(['resources/MANIFEST.json', 'resources/dsh-loader.gif'], ['index.html'], ['index.html']).length === 0
+    e9(['resources/MANIFEST.json', 'resources/dsh-loader.gif', 'resources/app-icon.png']).length === 0
   )
   check(
-    'E9 夹具：页面存在且可达 → 判绿',
-    e9(['resources/error.html'], ['error.html'], ['error.html']).length === 0
+    'E9 夹具：不透明运行时载荷 glob 豁免（runtime/harness/node/bin）',
+    e9([
+      'resources/bin/*',
+      'resources/node/*',
+      'resources/harness/**/*',
+      'resources/runtime/**/*',
+    ]).length === 0
   )
-  const e9Missing = e9(['resources/ghost.html'], ['index.html'], ['index.html'])
-  check(
-    'E9 夹具：打包页面不在 frontend/ → 判红',
-    e9Missing.length === 1 && e9Missing[0].kind === 'page-missing'
-  )
-  const e9Orphan = e9(['resources/orphan.html'], ['orphan.html'], [])
-  check(
-    'E9 夹具：打包页面存在但无人导航 → 判红',
-    e9Orphan.length === 1 && e9Orphan[0].kind === 'page-unreachable'
-  )
-  const e9Glob = e9(['resources/**/*.html'], ['index.html'], ['index.html'])
-  check('E9 夹具：用 glob 收页面 → 判红', e9Glob.length === 1 && e9Glob[0].kind === 'page-glob')
-  const e9Empty = e9([], ['index.html'], [])
+  for (const html of ['resources/error.html', 'resources/plugin-recovery.html', 'resources/foo/bar.htm']) {
+    const issues = e9([html])
+    check(
+      `E9 夹具：任何 HTML 字面量都判红（${html}）`,
+      issues.length === 1 && issues[0].kind === 'page-bundled' && issues[0].entry === html
+    )
+  }
+  for (const glob of ['resources/**/*.html', 'resources/*.html', 'resources/**/*']) {
+    const issues = e9([glob])
+    check(
+      `E9 夹具：shell 自有 glob 无法审计 → 判红（${glob}）`,
+      issues.length === 1 && issues[0].kind === 'page-glob'
+    )
+  }
+  const e9Empty = e9([])
   check(
     'E9 夹具：bundle.resources 为空 → 判红（守卫不得空转）',
     e9Empty.length === 1 && e9Empty[0].kind === 'resources-empty'
-  )
-  check(
-    'E9 夹具：frontend 页面解析为空 → 判红',
-    e9(['resources/a.html'], [], []).some((i) => i.kind === 'pages-empty')
-  )
-  check(
-    'E9 夹具：登记过的不可达页视为可达 → 判绿',
-    e9(['resources/legacy.html'], ['legacy.html'], ['index.html', 'legacy.html']).length === 0
   )
 
   if (failed > 0) {

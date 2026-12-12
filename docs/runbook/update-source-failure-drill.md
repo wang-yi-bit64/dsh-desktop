@@ -11,7 +11,7 @@
 
 | 场景 | 期望错误码 | 期望页面表现 |
 |------|-----------|--------------|
-| `latest.json` 缺失 / 404 / 内容不是合法 release JSON | `E1003`（UPDATER_UNAVAILABLE，Environment） | 「检查更新失败」，**不得**说「已是最新」 |
+| `latest.json` 缺失 / 404 / 内容不是合法 release JSON | `E1003`（UPDATER_UNAVAILABLE，Environment） | 通用兜底文案「检查更新失败。／ Check failed.」——`updates.html` **没有** E1003 专属文案，别去找；关键是**不得**说「已是最新」 |
 | 端点不可达（拒绝连接 / DNS 失败 / 超时） | `E1005`（UPDATE_CHECK_NETWORK，Network） | 「检查更新失败（网络）」，可重试 |
 | 签名 / 校验和被拒 | `E1008` | 「更新包校验失败」，不可重试 |
 
@@ -46,24 +46,38 @@ cargo test -p dsh-host update_failure
    JSON
    ```
 
-2. **场景 A —— `latest.json` 缺失**：起一个空目录的静态服务器（对 `/latest.json` 回 404）：
+2. **场景 A —— `latest.json` 缺失**：起一个空目录的静态服务器（对 `/latest.json` 回 404）。
+   服务器会一直占着前台，**必须放在单独的终端**（下面记为「终端 A」），不要和 `npm run dev`
+   塞进同一个 shell 块：
 
    ```bash
-   mkdir -p /tmp/empty-updater && (cd /tmp/empty-updater && python3 -m http.server 8787)
-   npm run dev -- --config .updater-config.json
-   # 应用打开后：菜单「检查更新」→ 期望页面显示「检查更新失败」并带 E1003
+   # 终端 A：只绑回环，别把试验端点暴露到局域网
+   mkdir -p /tmp/empty-updater
+   cd /tmp/empty-updater && python3 -m http.server 8787 --bind 127.0.0.1
    ```
 
-3. **场景 B —— 端点不可达**：把端点改成没人监听的口（改 `.updater-config.json` 为
-   `http://127.0.0.1:9/latest.json`），重跑 dev：
+   ```bash
+   # 终端 B：先确认端点确实回 404，再起 dev
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/latest.json   # 期望 404
+   npm run dev -- --config .updater-config.json
+   # 应用打开后：菜单「检查更新」→ 期望页面显示通用「检查更新失败。」（E1003 无专属文案）
+   ```
+
+3. **场景 B —— 端点不可达**：先把终端 A 的静态服务器 `Ctrl-C` 停掉，再把端点改成没人监听的
+   口（改 `.updater-config.json` 为 `http://127.0.0.1:9/latest.json`），重跑 dev：
 
    ```bash
    npm run dev -- --config .updater-config.json
    # 期望页面显示网络类失败（E1005），且提示可重试
    ```
 
-4. **核对日志 / journal**：失败应记录 `stage=check` 与对应错误码；**绝不出现**
-   「无更新 / up to date」字样。
+4. **核对日志 / journal**：失败条目应落成 `stage=check`，并且——
+
+   - 场景 A（404 / 非法 release JSON）：`journal` 的 `action` 为 `"failed"`、`code` 为
+     `"E1003"`、`summary` 以 `"check failed: "` 开头（来自 `format!("{stage} failed: {error}")`）；
+   - 场景 B（连不上）：`code` 为 `"E1005"`；
+   - 两种情况都**绝不出现**「无更新 / up to date」字样，也不得把 `check()` 的失败吞成
+     `Ok(None)`（那会让页面显示「已是最新」）。
 
 > ⚠️ 若页面把两种情况都显示成「已是最新」，说明归因链断在了壳层（阶段没推对或
 > 错误码没透传），这是**必须修**的缺陷，不是演练通过。
