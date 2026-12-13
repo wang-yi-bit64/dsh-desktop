@@ -55,9 +55,22 @@
    两个桥接版本都用旧私钥签、配置里都是新公钥。这是唯一「配置新公钥、签名旧私钥」的版本。
    老客户端用旧公钥验签 → 通过 → 装上后内置公钥变成新的。
 
+   > ⚠️ **`src-tauri/tauri.conf.json` 的新公钥改动必须进两个桥接 tag 的提交**：
+   > [publish-patch-release.md](publish-patch-release.md) §2 的原子提交只 `git add` 版本/台账/清单
+   > （`package.json`/`Cargo.toml`/`Cargo.lock`/`CHANGELOG.md`/`harness-locks/…`/`release-manifest.json`），
+   > **不含 `src-tauri/tauri.conf.json`**。照着做会把新公钥漏在提交外，桥接 tag 里的二进制仍是**旧公钥**——
+   > 老客户端升级后内置公钥没变，切到新私钥的下一个版本就会被它拒绝。所以每个桥接版本都要显式
+   > `git add src-tauri/tauri.conf.json` 一并提交，并在打 tag 后逐个 tag 核验：
+   > `git show v<桥接版本>:src-tauri/tauri.conf.json | grep -A2 '"pubkey"'` 必须已是新公钥。
+
    > ⚠️ 这一版的签名必须用旧私钥，否则老客户端会拒绝安装，桥就断了。
-   > ⚠️ 此时若跑 `verify-signing-key-backup` 会（正确地）报 `private-mismatch`：配置是新公钥、
-   > 主私钥还是旧的。这是桥接窗口的**预期状态**，不是配置坏了——按第 4–7 步收口。
+   > ⚠️ **桥接窗口的受控例外**：此时 `src-tauri/tauri.conf.json` 是新公钥、主私钥/备份私钥仍是旧的，
+   > 所以 `verify-signing-key-backup.mjs` 会（正确地）在 **`*-mismatch` 这类「配置公钥 ↔ 旧密钥」比对**
+   > 上判红——这正是 [publish-patch-release.md](publish-patch-release.md) §0 前置自检会拦下的那类。这是桥接
+   > 窗口的**预期状态**（不是配置坏了）：**仅此一类 mismatch 允许在桥接期放行**，绝不可为了让它变绿而把
+   > 公钥回退成旧值。但**仍必须**验证旧私钥本身可用：旧私钥本体在场（不报 `private-missing`）、旧私钥的
+   > 离线 `.key` 备份在场（不报 `no-backup-private`），并按 §C 用**旧公钥**做一次签名/验签，确认还能签
+   > 出老客户端认的桥接签名。
 
 4. **验证桥接（必须在换 CI secret 之前）**：两个桥接 tag 都发布后，逐个通道读**滚动端点**
    `releases/download/updater-<rc|alpha>/latest.json`，确认里面引用的安装包签名能被**旧公钥**
@@ -71,17 +84,49 @@
    mv ~/.tauri/dsh-desktop-new.key      ~/.tauri/dsh-desktop.key
    cp ~/.tauri/dsh-desktop-new.key.pub  ~/.tauri/dsh-desktop.key.pub
 
-   # 5b. 给新私钥做离线备份（.key 与 .pub 都要，checker 的 K5 要求有 .key 副本）
+   # 5b. 给新私钥做本机备份（.key 与 .pub 都要，checker 的 K5 要求有 .key 副本）
    TS=$(date +%Y%m%d%H%M%S)
    cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$TS
    cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$TS.pub
+
+   # 5c. 复制到**独立介质**（离线/可移动 U 盘，或密码管理器里另存一份）
+   #     `~/.tauri/backup/` 仍在同一块盘上：整盘丢失时主私钥与 backup 会一起没。
+   OFFLINE=<挂载到独立介质的路径；或先导出到密码管理器>
+   cp ~/.tauri/dsh-desktop.key      "$OFFLINE/dsh-desktop.key.$TS"
+   cp ~/.tauri/dsh-desktop.key.pub  "$OFFLINE/dsh-desktop.key.$TS.pub"
+   # 然后**从该独立副本**按 §C 做一次恢复演练（拷进临时目录签名、用配置公钥验签），
+   # 证明这份离线副本真能救场——只落在同一块盘上的 backup/ 不算「有独立备份」。
    ```
 
    然后把 CI secret `TAURI_SIGNING_PRIVATE_KEY` 换成**新私钥内容**，之后所有版本都用新私钥签。
    旧私钥不要立刻删，留到观察期确认无回滚需求后再处置。
 
 6. **后续版本回读**：按 [publish-patch-release.md](publish-patch-release.md) §5 核对**切换后**的
-   版本：其签名能被**新公钥**验证。桥接版本身仍应能被旧公钥验证（第 4 步已验）。两条通道各验一份。
+   版本（资产/版本号/URL 齐全）。但 §5 **不检查产物究竟由哪把私钥签的**——若 CI secret 仍是旧私钥，
+   §5 照样全绿，而桥接后的客户端会拒绝更新。所以还要**逐通道**下载当前版本产物及其 `.sig`，用
+   **新公钥**验签（rc 与 alpha 各跑一遍）：
+
+   ```bash
+   # 用新公钥做逐通道验签（先 CHANNEL=rc，再改 alpha 各跑一遍）
+   CHANNEL=rc
+   VER=$(curl -fsSL "https://github.com/wang-yi-bit64/dsh-desktop/releases/download/updater-$CHANNEL/latest.json" \
+     | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+   TAG="v$VER"; DIR=$(mktemp -d)
+   gh release download "$TAG" --repo wang-yi-bit64/dsh-desktop --dir "$DIR" --pattern 'DSH.Desktop_*'
+   # 新公钥材料行：从配置公钥解码取出 minisign 公钥行（同 §C 第 3 步）
+   PUBLINE=$(node -e 'const c=require("./src-tauri/tauri.conf.json");const d=Buffer.from(c.plugins.updater.pubkey,"base64").toString("utf8");const l=d.split(/\r?\n/).map(s=>s.trim()).find(s=>s&&!s.startsWith("untrusted comment:")&&!s.startsWith("#"));process.stdout.write(l||"")')
+   for sig in "$DIR"/*.sig; do
+     art="${sig%.sig}"
+     # .sig 是 base64 包装：先解成裸 minisign 签名再验（同 §C 第 4 步）
+     node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64"))' "$sig" "$sig.minisig"
+     minisign -Vm "$art" -x "$sig.minisig" -P "$PUBLINE" \
+       || { echo "❌ $CHANNEL ($TAG) 的 $(basename "$art") 未通过**新公钥**验签——CI secret 可能仍是旧私钥"; exit 1; }
+   done
+   echo "✅ $CHANNEL ($TAG)：全部 .sig 均被新公钥验证"
+   rm -rf "$DIR"
+   ```
+
+   桥接版本身仍应能被旧公钥验证（第 4 步已验）。
 
 7. **收口自检**：
 
@@ -102,6 +147,11 @@
    TS=$(date +%Y%m%d%H%M%S)
    cp ~/.tauri/dsh-desktop.key      ~/.tauri/backup/dsh-desktop.key.$TS
    cp ~/.tauri/dsh-desktop.key.pub  ~/.tauri/backup/dsh-desktop.key.$TS.pub
+   # 再存一份到**独立介质**（离线/可移动 U 盘或密码管理器），并**从该副本**按 §C 演练恢复；
+   # 同一块盘上的 backup/ 会随磁盘一起丢，正是「情况二」发生的根因
+   OFFLINE=<独立介质路径>
+   cp ~/.tauri/dsh-desktop.key      "$OFFLINE/dsh-desktop.key.$TS"
+   cp ~/.tauri/dsh-desktop.key.pub  "$OFFLINE/dsh-desktop.key.$TS.pub"
    ```
 3. 更新 `tauri.conf.json` 的 `pubkey` 与 CI secret `TAURI_SIGNING_PRIVATE_KEY`，并跑
    `node scripts/verify-signing-key-backup.mjs` + §C 恢复演练确认可用。

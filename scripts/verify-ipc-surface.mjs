@@ -43,7 +43,7 @@
  *   node scripts/verify-ipc-surface.mjs --self-test
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -751,22 +751,45 @@ function isOpaqueRuntimeEntry(entry) {
  * 3. shell 自有的通配 glob（`*` `?` `[` `{`）→ 判红：glob 无法逐项证明不含页面，
  *    要么改成逐条列举，要么把整棵树登记为不透明运行时载荷；
  * 4. 不透明运行时载荷树（`resources/{bin,node,harness,runtime}/`）豁免——那是
- *    原样打包的第三方运行时，不是本仓产出的页面。
+ *    原样打包的第三方运行时，不是本仓产出的页面；
+ * 5. 含父目录段（`..`）的条目一律判红（会跳出树边界、绕过豁免）；字面目录按**实际
+ *    文件类型**判断（`is_dir()` 会递归收集，不以尾斜线为判据）。
  * @param {{resources: string[]}} input
  * @returns {Array<{kind: string, entry?: string, message: string}>}
  */
-function auditBundlePages({ resources }) {
+function auditBundlePages({ resources }, { isDir } = {}) {
   const issues = []
   if (!Array.isArray(resources) || resources.length === 0) {
     issues.push({ kind: 'resources-empty', message: 'bundle.resources 解析出 0 条——配置被掏空或解析器失效，E9 无法作答' })
     return issues
   }
+  // 默认按 `src-tauri` 相对路径探测真实条目类型：Tauri 相对配置文件目录解析
+  // `bundle.resources`，且 `is_dir()` 会递归收集其下文件——不以尾斜线为判据。
+  const dirProbe =
+    isDir ||
+    ((entry) => {
+      try {
+        return statSync(join(projectRoot, 'src-tauri', entry)).isDirectory()
+      } catch {
+        return false
+      }
+    })
   for (const entry of resources) {
     if (typeof entry !== 'string') {
       issues.push({
         kind: 'entry-invalid',
         entry: String(entry),
         message: `bundle.resources 含非字符串条目（${JSON.stringify(entry)}）——配置结构异常，E9 无法核对`,
+      })
+      continue
+    }
+    // 父目录段（`..`）：会跳出所在树——如 `resources/harness/../ghost.html` 实际指向
+    // `resources/ghost.html`，既会绕过不透明树豁免，也不该出现在打包清单里。先拒绝。
+    if (entry.split(/[\\/]/).includes('..')) {
+      issues.push({
+        kind: 'entry-parent-dir',
+        entry,
+        message: `bundle.resources 含父目录段（${entry}）——会跳出所在目录、绕过不透明树边界；请改为规范化后的字面路径`,
       })
       continue
     }
@@ -780,8 +803,9 @@ function auditBundlePages({ resources }) {
       })
       continue
     }
-    // 字面目录（以 / 或 \ 结尾）：会递归收进其下所有文件（含潜在页面），不许放行。
-    if (/[\\/]$/.test(entry)) {
+    // 字面目录：末尾带 / 或 \，或（无尾斜线但）实际解析为目录——都会递归收进其下
+    // 所有文件（含潜在页面）。仅按尾斜线判断会漏掉 `resources/pages` 这种写法。
+    if (/[\\/]$/.test(entry) || dirProbe(entry)) {
       issues.push({
         kind: 'page-dir',
         entry,
@@ -1229,7 +1253,7 @@ function selfTest() {
   // 恒绿的检查最容易退化成空转。夹具钉死「非页面资源不误报」「任何 HTML 字面量都判红
   // （不看 basename）」「shell 自有 glob 无法审计就判红」「不透明运行时树豁免」
   // 「资源清单为空必须判红」——任何一条写歪都会立刻在这里响。
-  const e9 = (resources) => auditBundlePages({ resources })
+  const e9 = (resources, opts) => auditBundlePages({ resources }, opts)
   check(
     'E9 夹具：非页面资源不产生问题',
     e9(['resources/MANIFEST.json', 'resources/dsh-loader.gif', 'resources/app-icon.png']).length === 0
@@ -1277,6 +1301,18 @@ function selfTest() {
     'E9 夹具：字面目录条目 → page-dir',
     e9Dir.length === 1 && e9Dir[0].kind === 'page-dir'
   )
+  const e9DirNoSlash = e9(['resources/pages'], { isDir: (entry) => entry === 'resources/pages' })
+  check(
+    'E9 夹具：无尾斜线的真实目录 → page-dir（按 is_dir 判定，不只认尾斜线）',
+    e9DirNoSlash.length === 1 && e9DirNoSlash[0].kind === 'page-dir'
+  )
+  const e9ParentDir = e9(['resources/harness/../ghost.html'])
+  check(
+    'E9 夹具：父目录段跳出树 → entry-parent-dir（不被不透明前缀豁免吞掉）',
+    e9ParentDir.length === 1 && e9ParentDir[0].kind === 'entry-parent-dir'
+  )
+  const e9FileOk = e9(['resources/MANIFEST.json'], { isDir: () => false })
+  check('E9 夹具：普通资源文件（is_dir=false）继续通过', e9FileOk.length === 0)
   const e9NonStr = e9(['resources/ok.png', 123])
   check(
     'E9 夹具：非字符串条目 → entry-invalid（不静默跳过）',

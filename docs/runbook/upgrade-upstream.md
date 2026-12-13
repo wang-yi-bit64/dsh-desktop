@@ -35,9 +35,15 @@ node scripts/check-patch-applicability.mjs --target="$UPSTREAM_VERSION" --dsh-ta
 - 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**：
   只有 functional 层冲突会让脚本 `exit 1`；**非 functional 层冲突与 skip 只告警、退出码仍是 0**，
   必须逐条读清单。
-- 有断裂的 hunk：用
-  `node scripts/recount-patches.mjs --dsh-target="$DSH_TARGET" --pristine=<纯净包根>`
-  重新生成行号正确的补丁，再复跑 applicability。
+- 有断裂的 hunk 要分清两种情况：
+  - **只是行号漂移**（hunk 的上下文内容在目标版本里仍原样存在，只是位置挪了）：用
+    `node scripts/recount-patches.mjs --dsh-target="$DSH_TARGET" --pristine=<纯净包根>`
+    重新生成行号正确的补丁，再复跑 applicability 即可。
+  - **真正的上下文冲突**（上游改动了 hunk 的上下文，`recount-patches.mjs` 在目标文件里
+    找不到原上下文，在 `scripts/recount-patches.mjs` 里报「上下文在目标文件里找不到」并失败）：
+    自动重算救不了这种，按 [`docs/dsh-upgrade-checklist.md`](../dsh-upgrade-checklist.md)
+    Step 2「先跑适用性预检，再重生成补丁」里的三路合并移植（`git merge-file` + 逐条语义裁定）
+    手工合并后重新出补丁。
 
 ## 2. 只读核算版本推进
 

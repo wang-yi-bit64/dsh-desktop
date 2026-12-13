@@ -19,11 +19,17 @@ release workflow 会在构建前报 `::error::` 退出，但你会在白等一�
 
 ```bash
 export DSH_TARGET=next      # next（稳定线）或 alpha（预发布线）
-export DSH_W=               # 若 --plan 核算行给出 w 标签（如 zh-cn）则填它；没有就留空
+# 先从已批准的 release-manifest.json 对应通道行读出 w（如 zh-cn；没有就留空），再填这里
+export DSH_W=
 ```
 
 `DSH_TARGET` 决定合成版本里的通道段、`smoke` 的目标、以及 Release 是否 `prerelease`；
 `DSH_W` 决定 `+<w>` 段。两者都不该在命令里手写死，避免「跑的是 next、发的是 alpha」。
+
+> ⚠️ **`DSH_W` 要先用已批准计划的 `w` 填好，再跑 `--plan`**：从 `release-manifest.json` 里
+> 目标通道行的 `w` 取值填进 `DSH_W`。若计划里 `w` 是 `zh-cn` 而 `DSH_W` 留空，`--plan` 会因
+> 「计划 w 与本次 w 不一致」判红、**在打印核算行之前就退出**——所以不能反过来「先跑 `--plan`、
+> 再从核算行里读 `w`」。`--plan` 通过后核算行回显的 `w=` 只供复核，不是取值来源。
 
 ## 1. 派生版本号（不手填）
 
@@ -159,8 +165,17 @@ curl -fsSL "https://github.com/wang-yi-bit64/dsh-desktop/releases/download/updat
 let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   const j=JSON.parse(s), want=process.env.EXPECTED;
   if(j.version!==want){console.error(`滚动端点 version=${j.version} != ${want}`);process.exit(1)}
-  if(!s.includes("/download/v"+want+"/")){console.error("滚动端点 installer URL 未指向本版本 tag");process.exit(1)}
-  console.log(`✅ 滚动端点 updater-${process.env.CHANNEL} = ${j.version}，URL 指向 v${want}`)
+  // 逐平台核对：每个平台的 url 都必须指向本版本 tag（/download/v<version>/），
+  // 避免「一个平台指新版、另一个仍指旧版」被 s.includes 的一次命中蒙混过关。
+  const plats=j.platforms||{}, keys=Object.keys(plats);
+  if(keys.length===0){console.error("滚动端点 platforms 为空");process.exit(1)}
+  const bad=[];
+  for(const k of keys){
+    const url=(plats[k]&&plats[k].url)||"";
+    if(!url.includes("/download/v"+want+"/")) bad.push(`${k} -> ${url||"(无 url)"}`);
+  }
+  if(bad.length){console.error(`以下平台的 URL 未指向本版本 v${want}：\n${bad.join("\n")}`);process.exit(1)}
+  console.log(`✅ 滚动端点 updater-${process.env.CHANNEL} = ${j.version}，全部 ${keys.length} 个平台 URL 均指向 v${want}`)
 })'
 ```
 

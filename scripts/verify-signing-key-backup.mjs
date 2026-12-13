@@ -26,8 +26,12 @@
  * | K5 | `backup/` 下至少有一份**私钥** `.key` 副本，且其 key id 与配置公钥一致 | 错误 |
  *
  * 只比 `.pub` 是不够的：私钥被误删/换掉时 `.pub` 可能完好无损，检查照样全绿。
- * 所以 K3/K5 直接读**私钥材料**（minisign 加密私钥里偏移 54 起的 8 字节 `keynum`），
+ * 所以 K3/K5 直接读**私钥材料**（minisign 私钥里偏移 54 起的 8 字节 `keynum`），
  * 与公钥材料行里偏移 2 起的同一 `keynum` 比对——这能发现「私钥丢了/换了」。
+ *
+ * 但**带口令**的私钥（`kdf_alg` 为 `Sc`）会用 KDF 派生密钥流把 keynum 一并加密，偏移
+ * 54..62 是密文、不是明文 key id。这类私钥无法在没有口令时静态比对，脚本只报「未检查」
+ * 警告（**不误报不匹配**），真正的可用性校验交由 §C 恢复演练的**实际签名/验签**兜底。
  *
  * ⚠️ **这只是静态一致性检查**：key id 一致只说明静态上私钥与公钥指向同一密钥，但**不证明**
  * 私钥文件能解密、能实际签出可被该公钥验证的签名（文件仍可能损坏/口令错）。发布前
@@ -132,20 +136,51 @@ function keyIdFromPublicKeyLine(line) {
 }
 
 /**
- * 从私钥文本取出 minisign `keynum`（8 字节，偏移 54）。
- * 加密私钥结构：sig_alg[2]+kdf_alg[2]+chk_alg[2]+salt[32]+opslimit[8]+memlimit[8]
- * +keynum[8]+sk[64]+chk[32] = 158 字节。长度不符返回 null（不硬判）。
+ * 检查私钥文本里的 `keynum` 能否**静态**读取。
+ *
+ * minisign 私钥 158 字节：sig_alg[2]+kdf_alg[2]+chk_alg[2]+salt[32]+opslimit[8]
+ * +memlimit[8]+keynum_sk[8]+sk[64]+chk[32]。仅当 `kdf_alg` 为全 0（无口令）时
+ * `keynum_sk` 才是明文；带口令（`kdf_alg` 为 `Sc`）时 keynum_sk/sk/chk 都被 KDF
+ * 派生密钥流加密，偏移 54..62 是**密文**，不能当作 key id 与公钥比对。
+ *
+ * @returns {{status:'plain', keyId:string} | {status:'encrypted'} | {status:'invalid'}}
  */
-function keyIdFromSecretKeyText(text) {
+function inspectSecretKeyText(text) {
   const line = extractKeyLine(normalizeKeyText(text))
-  if (!line) return null
+  if (!line) return { status: 'invalid' }
+  let bytes
   try {
-    const bytes = Buffer.from(line, 'base64')
-    if (bytes.length !== 158) return null
-    return bytes.subarray(54, 62).toString('hex')
+    bytes = Buffer.from(line, 'base64')
   } catch {
-    return null
+    return { status: 'invalid' }
   }
+  if (bytes.length !== 158) return { status: 'invalid' }
+  const kdfAlg = bytes.subarray(2, 4)
+  if (kdfAlg[0] !== 0 || kdfAlg[1] !== 0) return { status: 'encrypted' }
+  return { status: 'plain', keyId: bytes.subarray(54, 62).toString('hex') }
+}
+
+/** 便捷取 key id：明文私钥返回 hex，加密/无效返回 null（调用方据此区分，不硬判）。 */
+function keyIdFromSecretKeyText(text) {
+  const info = inspectSecretKeyText(text)
+  return info.status === 'plain' ? info.keyId : null
+}
+
+/**
+ * 备份目录里「无配对 `.pub` 的私钥副本」的命名判定。
+ *
+ * 运维流程把私钥备份命名为 `dsh-desktop.key.$TS`（**不以 `.key` 结尾**），因此不能只认
+ * `.key` 后缀，要按 `dsh-desktop.key` 前缀识别；配对了 `.pub` 的基名已在主循环处理，
+ * 这里跳过避免重复。真正的有效性仍交由 `inspectSecretKeyText` 解析排除。
+ */
+function isUnpairedPrivateBackupName(name, allNames) {
+  if (name.endsWith('.pub')) return false
+  if (allNames.includes(`${name}.pub`)) return false
+  return (
+    name === 'dsh-desktop.key' ||
+    name.startsWith('dsh-desktop.key.') ||
+    name.endsWith('.key')
+  )
 }
 
 /**
@@ -158,8 +193,9 @@ function keyIdFromSecretKeyText(text) {
  * }} input
  * @returns {Array<{kind: string, message: string}>}
  */
-function auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText = null, backups }) {
+function auditKeyBackupDetailed({ expectedKeyLine, primaryText, primarySecretText = null, backups }) {
   const issues = []
+  const warnings = []
   const list = Array.isArray(backups) ? backups : []
   if (!expectedKeyLine) {
     issues.push({ kind: 'no-expected', message: '无法从 tauri.conf.json 解出公钥行——配置被改坏或字段搬家' })
@@ -181,13 +217,24 @@ function auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText = null
     issues.push({ kind: 'primary-mismatch', message: 'dsh-desktop.key.pub 与配置公钥不一致——私钥和已发布版本对不上，可能拿错了密钥' })
   }
 
-  // K3 —— 主私钥本体在场，且 key id 与配置公钥一致（.pub 完好但 .key 被删/换的情况）
+  // K3 —— 主私钥本体在场，且 key id 与配置公钥一致（.pub 完好但 .key 被删/换的情况）。
+  // 加密私钥（kdf_alg=Sc）的 keynum 是密文，无法静态比对：报「未检查」警告而非误报不匹配。
   if (primarySecretText == null) {
     issues.push({ kind: 'private-missing', message: '找不到主私钥本体（dsh-desktop.key）——只有 .pub 无法签名，发版会失败' })
   } else if (expectedKeyId) {
-    const id = keyIdFromSecretKeyText(primarySecretText)
-    if (id !== expectedKeyId) {
-      issues.push({ kind: 'private-mismatch', message: 'dsh-desktop.key 的 key id 与配置公钥不一致——私钥签不出已发布版本认的签名' })
+    const info = inspectSecretKeyText(primarySecretText)
+    if (info.status === 'plain') {
+      if (info.keyId !== expectedKeyId) {
+        issues.push({ kind: 'private-mismatch', message: 'dsh-desktop.key 的 key id 与配置公钥不一致——私钥签不出已发布版本认的签名' })
+      }
+    } else if (info.status === 'encrypted') {
+      warnings.push({
+        kind: 'private-id-unchecked',
+        message: '主私钥 dsh-desktop.key 带口令（kdf_alg=Sc），keynum 为密文，无法静态核对 key id——已跳过（不误报不匹配），请以 §C 恢复演练的实际签名/验签为准',
+      })
+    } else {
+      // 截断/无法解析的私钥材料必须进入失败出口。
+      issues.push({ kind: 'private-mismatch', message: 'dsh-desktop.key 的私钥材料无法解析（可能被截断/损坏）——无法确认它就是配置公钥对应的私钥' })
     }
   }
 
@@ -208,14 +255,35 @@ function auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText = null
     issues.push({ kind: 'backup-mismatch', message: 'backup/ 下的 .pub 全都与配置公钥不一致——备份对应的是别的密钥，救不了场' })
   }
 
-  // K5 —— 至少一份私钥 .key 备份，且其 key id 与配置公钥一致（只备份 .pub 救不了场）
+  // K5 —— 至少一份私钥 .key 备份，且其 key id 与配置公钥一致（只备份 .pub 救不了场）。
+  // 加密备份私钥同样只报「未检查」警告；截断/无法解析的仍进入失败出口。
   const backupSecrets = list.filter((b) => b.secretText != null)
   if (backupSecrets.length === 0) {
     issues.push({ kind: 'no-backup-private', message: 'backup/ 下没有任何私钥（.key）副本——.pub 备份无法用来签名，私钥丢失仍不可恢复' })
-  } else if (expectedKeyId && !backupSecrets.some((b) => keyIdFromSecretKeyText(b.secretText) === expectedKeyId)) {
-    issues.push({ kind: 'backup-private-mismatch', message: 'backup/ 下的私钥 key id 全都与配置公钥不一致——备份私钥签不出当前公钥认的签名' })
+  } else if (expectedKeyId) {
+    const infos = backupSecrets.map((b) => inspectSecretKeyText(b.secretText))
+    const hasPlainMatch = infos.some((info) => info.status === 'plain' && info.keyId === expectedKeyId)
+    const hasEncrypted = infos.some((info) => info.status === 'encrypted')
+    const hasInvalid = infos.some((info) => info.status === 'invalid')
+    if (!hasPlainMatch) {
+      if (hasEncrypted) {
+        warnings.push({
+          kind: 'backup-private-id-unchecked',
+          message: 'backup/ 下的私钥副本带口令（kdf_alg=Sc），keynum 为密文，无法静态核对 key id——已跳过（不误报不匹配），请以 §C 恢复演练为准备份可用',
+        })
+      }
+      // 截断/损坏的私钥材料（invalid）必须失败；纯「全部明文但都对不上」也失败。
+      if (hasInvalid || !hasEncrypted) {
+        issues.push({ kind: 'backup-private-mismatch', message: 'backup/ 下的私钥 key id 全都与配置公钥不一致（或有无法解析的材料）——备份私钥签不出当前公钥认的签名' })
+      }
+    }
   }
-  return issues
+  return { issues, warnings }
+}
+
+/** 兼容旧调用：只取失败项（自检里绝大多数断言只看 issues）。 */
+function auditKeyBackup(input) {
+  return auditKeyBackupDetailed(input).issues
 }
 
 function readText(path) {
@@ -263,11 +331,14 @@ function realCheck(args) {
         secretText: readText(join(backupDir, base)),
       })
     }
-    // 有私钥副本但没配 .pub 的，也纳入（K5 仍可凭 key id 校验）
+    // 有私钥副本但没配 .pub 的，也纳入（K5 仍可凭 key id 校验）。运维流程把备份命名为
+    // `dsh-desktop.key.$TS`（**不以 `.key` 结尾**），故按 `dsh-desktop.key` 前缀识别，
+    // 而非只看 `.key` 后缀；并用密钥解析排除 README/垃圾等无效文件。
     for (const name of names) {
-      if (name.endsWith('.pub') || !name.endsWith('.key')) continue
-      if (names.includes(`${name}.pub`)) continue
-      backups.push({ name, text: null, secretText: readText(join(backupDir, name)) })
+      if (!isUnpairedPrivateBackupName(name, names)) continue
+      const secretText = readText(join(backupDir, name))
+      if (inspectSecretKeyText(secretText).status === 'invalid') continue
+      backups.push({ name, text: null, secretText })
     }
   }
 
@@ -277,7 +348,8 @@ function realCheck(args) {
   console.log(`  · 主私钥：${primarySecretText == null ? '(缺失)' : primarySecretPath}`)
   console.log(`  · 备份：${backups.length} 份（.pub ${backups.filter((b) => b.text != null).length} · .key ${backups.filter((b) => b.secretText != null).length}，${backupDir}）`)
 
-  const issues = auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText, backups })
+  const { issues, warnings } = auditKeyBackupDetailed({ expectedKeyLine, primaryText, primarySecretText, backups })
+  for (const warning of warnings) console.warn(`  ⚠️ [${warning.kind}] ${warning.message}`)
   if (issues.length === 0) {
     console.log('  ✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致（静态一致性）')
     console.log('  ⚠️ 静态检查不证明私钥可签名；发布前请按 rotate-signing-key.md §C 做恢复演练。')
@@ -298,11 +370,13 @@ function selfTest() {
     }
   }
   // 造一对字节长度合规的 minisign 材料，好让 key id 解析走真实路径：
-  // 公钥 42 字节（keynum @2）、加密私钥 158 字节（keynum @54）。
+  // 公钥 42 字节（keynum @2）、**无口令**私钥 158 字节（kdf_alg=0，keynum @54 明文）。
   const fixture = (idHex) => {
     const pubBytes = Buffer.alloc(42, 0x11)
     Buffer.from(idHex, 'hex').copy(pubBytes, 2)
     const secBytes = Buffer.alloc(158, 0x22)
+    secBytes[2] = 0 // kdf_alg 全 0 = 无口令，keynum 区为明文
+    secBytes[3] = 0
     Buffer.from(idHex, 'hex').copy(secBytes, 54)
     return { pubLine: pubBytes.toString('base64'), secretLine: secBytes.toString('base64') }
   }
@@ -312,6 +386,18 @@ function selfTest() {
   const sec = (f) => `untrusted comment: minisign encrypted secret key\n${f.secretLine}\n`
   const key = A.pubLine
   const other = B.pubLine
+  // 真正「带口令」的私钥夹具：kdf_alg="Sc"，keynum 区（54..62）是 KDF 加密后的密文，
+  // 与任何公钥 key id 都无关——不能拿它当明文比对（真实加密私钥就是这个结构）。
+  const encryptedSecretLine = (() => {
+    const b = Buffer.alloc(158, 0x22)
+    b[0] = 0x45 // 'E'
+    b[1] = 0x64 // 'd'
+    b[2] = 0x53 // 'S'
+    b[3] = 0x63 // 'c' → scrypt 加密
+    Buffer.alloc(8, 0x99).copy(b, 54) // 密文占位，故意 ≠ 任何公钥 key id
+    return b.toString('base64')
+  })()
+  const secEnc = `untrusted comment: minisign encrypted secret key\n${encryptedSecretLine}\n`
 
   check('extractKeyLine 跳过 untrusted comment 头', extractKeyLine(pub(A)) === key)
   check('extractKeyLine 对空文本返回 null', extractKeyLine('') === null)
@@ -324,6 +410,15 @@ function selfTest() {
   check('公钥 key id 从材料行解析', keyIdFromPublicKeyLine(key) === 'aabbccddeeff0011')
   check('私钥 key id 从材料行解析', keyIdFromSecretKeyText(sec(A)) === 'aabbccddeeff0011')
   check('公钥与私钥 key id 一致', keyIdFromPublicKeyLine(key) === keyIdFromSecretKeyText(sec(A)))
+
+  // 备份枚举必须接受运维文档的时间戳命名 `dsh-desktop.key.$TS`（无配对 .pub）。
+  const tsName = 'dsh-desktop.key.20260101T000000Z'
+  check('备份枚举接受时间戳命名（无配对 .pub）', isUnpairedPrivateBackupName(tsName, [tsName]))
+  check(
+    '备份枚举跳过已配对的私钥基名（避免与主循环重复）',
+    !isUnpairedPrivateBackupName(tsName, [tsName, `${tsName}.pub`])
+  )
+  check('备份枚举忽略 README 等非密钥文件', !isUnpairedPrivateBackupName('README.txt', ['README.txt']))
 
   // Tauri `signer generate` 把整份 minisign 文档再 base64 一层写入 .pub/.key；
   // 这是真实磁盘格式，必须与裸 minisign 文本同样通过。
@@ -360,6 +455,28 @@ function selfTest() {
   check(
     '主私钥 key id 不符（.pub 仍配对）→ private-mismatch',
     auditKeyBackup({ ...base, primarySecretText: sec(B) }).some((i) => i.kind === 'private-mismatch')
+  )
+  // 加密私钥：keynum 是密文，不能静态比对——只报「未检查」警告，绝不误报 mismatch。
+  const encPrimary = auditKeyBackupDetailed({ ...base, primarySecretText: secEnc })
+  check(
+    '加密主私钥（kdf_alg=Sc）不误报 private-mismatch',
+    !encPrimary.issues.some((i) => i.kind === 'private-mismatch')
+  )
+  check(
+    '加密主私钥 → 报 private-id-unchecked 警告（不静默跳过）',
+    encPrimary.warnings.some((w) => w.kind === 'private-id-unchecked')
+  )
+  const encBackup = auditKeyBackupDetailed({
+    ...base,
+    backups: [{ name: 'a.pub', text: pub(A), secretText: secEnc }],
+  })
+  check(
+    '加密备份私钥不误报 backup-private-mismatch',
+    !encBackup.issues.some((i) => i.kind === 'backup-private-mismatch')
+  )
+  check(
+    '加密备份私钥 → 报 backup-private-id-unchecked 警告',
+    encBackup.warnings.some((w) => w.kind === 'backup-private-id-unchecked')
   )
   check(
     '无 .pub 备份 → no-backup',

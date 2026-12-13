@@ -182,7 +182,17 @@ impl UpdateFailure {
                     "temporary directory",
                     "tempdir",
                 ];
-                if ENV_IO.iter().any(|h| text.contains(h)) {
+                // reqwest 会把请求 URL 拼进错误文本，而 URL 的路径段可能恰好含这些词
+                // （例如 `.../tempdir/update.zip`）。若对整段文本做子串匹配，就会把这个
+                // **网络**失败误判成磁盘/权限类的环境问题（E1006 → E1003），页面也随之
+                // 丢掉「检查网络后重试」的提示。因此先剔除 URL 令牌，只在真正的本地 I/O
+                // 诊断文本上匹配这些词——真实临时目录错误里不含 `://`，不受影响。
+                let diag = text
+                    .split_whitespace()
+                    .filter(|tok| !tok.contains("://"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if ENV_IO.iter().any(|h| diag.contains(h)) {
                     Self::Other
                 } else {
                     match hint {
@@ -224,6 +234,17 @@ impl UpdateFailure {
     ///
     /// 单一真相：只有网络类（检查/下载连不上）可重试；签名被拒、安装失败、未细分都
     /// 重试无用（签名类要等新版本，装不上要查环境）。页面**不要**各自匹配错误码来猜。
+    ///
+    /// # 示例
+    ///
+    /// ```
+    /// use dsh_host::update_failure::UpdateFailure;
+    ///
+    /// assert!(UpdateFailure::CheckNetwork.retryable());
+    /// assert!(UpdateFailure::DownloadNetwork.retryable());
+    /// assert!(!UpdateFailure::SignatureRejected.retryable());
+    /// assert!(!UpdateFailure::Install.retryable());
+    /// ```
     pub fn retryable(self) -> bool {
         matches!(self, Self::CheckNetwork | Self::DownloadNetwork)
     }
@@ -370,6 +391,17 @@ mod tests {
                 "文本 {text:?} 应落到环境类错误（非网络可重试）"
             );
         }
+        // URL 路径里出现 `tempdir` 字样：reqwest 会把请求 URL 拼进错误文本，这仍是
+        // 网络失败（E1006），不得被当作本地临时目录环境错误（E1003）。
+        assert_eq!(
+            UpdateFailure::classify_at(
+                UpdateStage::Downloading,
+                "error sending request for url (https://cdn.example.com/tempdir/update.zip)"
+            )
+            .code(),
+            codes::UPDATE_DOWNLOAD_NETWORK,
+            "URL 中的 tempdir 路径段不得被当作本地 I/O 环境错误"
+        );
         // 真正的传输截断仍是网络可重试 E1006。
         for text in [
             "connection reset by peer",

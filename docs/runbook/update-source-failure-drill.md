@@ -35,22 +35,40 @@ cargo test -p dsh-host update_failure
 
 ## 第二层：端到端手工演练（发布前，或每季度）
 
-在一台可跑 Tauri dev 的机器上，用**临时端点覆盖**制造故障，不污染 `tauri.conf.json`。
-端点的唯一产地是 `scripts/updater-manifest.mjs`；一次 dev 运行可以这样指到本地：
+在一台可跑 Tauri 的机器上，用**构建期临时配置**制造故障，不污染 `tauri.conf.json`。
+端点的唯一产地是 `scripts/updater-manifest.mjs`。**端点是在构建期烙进二进制的**——release 安装包和
+普通 `tauri build` 都不会读工作目录里的 `.updater-config.json`（它们烙的是**生产端点**），
+所以装它们去连本地站**根本不生效**，UI 演练做不成。因此：
+- 只验 journal / 错误码：可用 `npm run dev`（debug 构建，HTTP 端点仅告警放行）。
+- 验**页面 UI**：必须**构建并安装一个专用演练包**（下文的 `tauri build --config`），且**切换场景时
+  要改配置重打重装**（端点已烙进旧包里，改文件不会自动生效）。
 
 > ⚠️ **安装形态前提（否则 UI 会假阴性）**：`updates.html` 对 `install_mode=portable` 会隐藏
 > 更新按钮、且不拉取状态快照；dev 运行可能被探测为 `portable`/`unknown`。所以
-> **dev 只用来验 journal / 错误码**。要验页面 UI，请用**已安装版**（release 安装包，或
-> `tauri build` 后安装），打开更新页确认是 `installed`（没有 portable 提示）后再触发故障。
+> **dev 只用来验 journal / 错误码**。要验页面 UI，请用下面的**专用演练包**安装，打开更新页
+> 确认是 `installed`（没有 portable 提示）后再触发故障。
 > 另外，环回响应很快：先等页面加载完、事件订阅建立，再点「检查更新」，否则可能错过推送。
 
 1. 写一份临时覆盖配置（构建期 `--config` 会合并进 `plugins.updater`）：
 
    ```bash
    cat > .updater-config.json <<'JSON'
-   { "plugins": { "updater": { "endpoints": ["http://127.0.0.1:8787/latest.json"] } } }
+   {
+     "plugins": {
+       "updater": {
+         "endpoints": ["http://127.0.0.1:8787/latest.json"],
+         "dangerousInsecureTransportProtocol": true
+       }
+     }
+   }
    JSON
    ```
+
+   > ⚠️ **`dangerousInsecureTransportProtocol: true` 是演练专用放宽**：`tauri-plugin-updater`
+   > 2.14.1 **只在 debug 构建**放行 HTTP（打警告），**release 构建遇到 HTTP 直接返回
+   > `InsecureTransportProtocol`，根本不会请求本地服务器**。所以专用演练包（release 构建）必须靠它
+   > 才连得上本地站。**它绝不能进入真实发布产物**——`src-tauri/tauri.conf.json` 里不得出现该项，
+   > 真实产物只走 HTTPS 生产端点。若不想放宽，也可给本地服务器配可用的 HTTPS（自签证书需被信任）。
 
 2. **场景 A —— `latest.json` 缺失**：起一个空目录的静态服务器（对 `/latest.json` 回 404）。
    服务器会一直占着前台，**必须放在单独的终端**（下面记为「终端 A」），不要和 `npm run dev`
@@ -63,19 +81,29 @@ cargo test -p dsh-host update_failure
    ```
 
    ```bash
-   # 终端 B：先确认端点确实回 404，再起 dev
+   # 终端 B：先确认端点确实回 404（服务器见终端 A）
    curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/latest.json   # 期望 404
-   npm run dev -- --config .updater-config.json
-   # 应用打开后：菜单「检查更新」→ 页面显示通用「检查更新失败。」（E1003 无专属文案）
-   # 若 dev 下页面显示的是 portable 提示/没有更新按钮 ⇒ 跳过 UI 断言，改看 journal（见第 4 步）
+
+   # 构建**专用演练包**（端点 + dangerousInsecureTransportProtocol 在此烙进二进制）并安装
+   npm run build -- --config .updater-config.json
+   # 安装刚打出的包（macOS .dmg / Windows -setup.exe / Linux .deb|.AppImage）并启动
+   # 应用打开后：确认更新页是 installed（无 portable 提示）→ 菜单「检查更新」
+   #   → 页面显示通用「检查更新失败。」（E1003 无专属文案）
+   # 若安装形态仍是 portable/没有更新按钮 ⇒ 跳过 UI 断言，改看 journal（见第 4 步）
+
+   # 只验 journal / 错误码、不验 UI 时，可省一次打包安装，改用 debug 的 dev：
+   #   npm run dev -- --config .updater-config.json
    ```
 
 3. **场景 B —— 端点不可达**：先把终端 A 的静态服务器 `Ctrl-C` 停掉，再把端点改成没人监听的
-   口（改 `.updater-config.json` 为 `http://127.0.0.1:9/latest.json`），重跑 dev：
+   口（改 `.updater-config.json` 为 `http://127.0.0.1:9/latest.json`）。**端点烙在构建期**，
+   所以必须**改完配置重新构建、重新安装**专用演练包，新端点才会生效：
 
    ```bash
-   npm run dev -- --config .updater-config.json
-   # 期望页面显示网络类失败（E1005），且提示可重试
+   # 改完 .updater-config.json 的 endpoints 后，重打并重装演练包
+   npm run build -- --config .updater-config.json
+   # 安装新包并启动；期望页面显示网络类失败（E1005），且提示可重试
+   # 不验 UI 时可用 debug：npm run dev -- --config .updater-config.json
    ```
 
 4. **核对日志 / journal**：失败条目应落成 journal 的 `action="failed"` 且带对应 `code`（journal **没有** `stage` 字段），并且——
