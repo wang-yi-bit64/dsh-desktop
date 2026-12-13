@@ -169,8 +169,9 @@
 
 > ⚠️ **验签公钥要取「与受测私钥配对」的那把，别默认读当前 `tauri.conf.json`**：正常轮换后配
 > 置里是新公钥、与受测私钥一致，可以；但**桥接期**配置里已是**新公钥**，而要验证的是**旧私钥**，
-> 必须从**旧来源**取旧公钥（旧桥接 tag 的 `git show v<旧tag>:src-tauri/tauri.conf.json`，或旧
-> `.pub` 备份），否则旧私钥签名必然验不过。公私钥是否配对，以这把可信公钥为准。
+> 必须从**旧来源**取旧公钥（**本次轮换前、仍含旧公钥的 tag**——例如上一个已发布的稳定版 tag——
+> 的 `git show v<旧tag>:src-tauri/tauri.conf.json`，或可信的旧 `.pub` 备份）。注意**桥接 tag 本身
+> 已含新公钥**，绝不能拿它来取旧公钥。否则旧私钥签名必然验不过。公私钥是否配对，以这把可信公钥为准。
 
 > ⚠️ **主私钥和备份私钥都要练**：`verify-signing-key-backup` 报 `private-mismatch` 也可能意味着
 > **主私钥本体损坏**。只拿备份签一次，证明不了主私钥还能签。下面对 `~/.tauri/dsh-desktop.key`
@@ -189,7 +190,8 @@ OFFLINE=<独立介质挂载路径；或先从密码管理器导出到临时目�
 BK=$(ls -t "$OFFLINE"/dsh-desktop.key.* 2>/dev/null | grep -v '\.pub$' | head -1)
 
 # 2) 可信公钥：取与受测私钥配对的那把（正常轮换后=新公钥，即 $PRIMARY.pub；
-#    桥接期验旧私钥时改成旧公钥来源，例如旧 tag 导出的 .pub）
+#    桥接期验旧私钥时改成旧公钥来源——用本次轮换前、仍含旧公钥的 tag 导出的 .pub，
+#    不要用桥接 tag，它已含新公钥）
 PUBFILE="$PRIMARY.pub"            # 轮换后（新公钥）；桥接期验旧私钥则改为旧 .pub 来源
 PUBLINE=$(node -e 'const fs=require("fs");const d=Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64").toString("utf8");const l=d.split(/\r?\n/).map(s=>s.trim()).find(s=>s&&!s.startsWith("untrusted comment:")&&!s.startsWith("#"));process.stdout.write(l||"")' "$PUBFILE")
 
