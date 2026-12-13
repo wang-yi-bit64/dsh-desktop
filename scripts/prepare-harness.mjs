@@ -744,8 +744,6 @@ const REQUIRED_FILES = [
   'dsh-desktop.patch.yml',
   'dsh-desktop-safe.patch.yml',
   'MANIFEST.json',
-  'splash.html',
-  'plugin-recovery.html',
   'dsh-loader.gif',
   'dsh-loader-dark.gif',
   'app-icon.png'
@@ -806,10 +804,12 @@ function copyBuildFiles() {
     cpSync(join(buildDir, file), join(resources, file))
   }
 
-  // Splash/recovery pages and brand assets served as resources.
+  // Brand assets served as resources. (The splash and recovery pages are NOT
+  // bundle resources: both are served from src-tauri/frontend/ — splash via
+  // `WebviewUrl::App` → frontend/index.html, recovery via window.rs navigating
+  // frontend/plugin-recovery.html. The build/*.html copies were a stale second
+  // copy; deleted in batch L4.)
   for (const file of [
-    'splash.html',
-    'plugin-recovery.html',
     'dsh-loader.gif',
     'dsh-loader-dark.gif',
     'app-icon.png',

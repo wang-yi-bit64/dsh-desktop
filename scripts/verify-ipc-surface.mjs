@@ -29,6 +29,7 @@
  * | E6 | 每处 `#[allow(dead_code)]` 都在登记表里写明理由与销账批次 | 错误 |
  * | E7 | 每个 `MENU_ID_*` 常量都在 `handle_menu_event` 里有分支（菜单项 ↔ 处理器） | **错误** |
  * | E8 | `#[tauri::command]` 函数体内不得出现裸 `return Err(`（外层 `Result` 恒为 `Ok`） | **错误（捕获 CD02）** |
+ * | E9 | `tauri.conf.json` 里作为 `resources/*.html` 打包的页面，必须存在于 `frontend/` 且可达 | **错误** |
  * | W1 | 已注册但前端从未调用的命令（死 IPC 面） | 警告 |
  * | W2 | `frontend/` 下从未被任何 `local_page` 指向的页面（不可达页） | 警告 |
  *
@@ -42,7 +43,7 @@
  *   node scripts/verify-ipc-surface.mjs --self-test
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -51,6 +52,7 @@ const commandsPath = join(projectRoot, 'src-tauri', 'src', 'commands.rs')
 const libPath = join(projectRoot, 'src-tauri', 'src', 'lib.rs')
 const srcDir = join(projectRoot, 'src-tauri', 'src')
 const frontendDir = join(projectRoot, 'src-tauri', 'frontend')
+const tauriConfPath = join(projectRoot, 'src-tauri', 'tauri.conf.json')
 
 const argv = process.argv.slice(2)
 const strict = argv.includes('--strict')
@@ -715,6 +717,113 @@ function parseFrontendPages() {
     .sort()
 }
 
+/**
+ * 不透明运行时载荷树：这些目录是上游/运行时原样打包的整棵树，内容不由本仓
+ * 逐文件审计（可能是 python/office 语法高亮等第三方资源，甚至含 .html）。
+ * 只有**壳层自有**的资源条目才逐条检查。
+ */
+const OPAQUE_RUNTIME_PREFIXES = [
+  'resources/bin/',
+  'resources/node/',
+  'resources/harness/',
+  'resources/runtime/',
+]
+
+function isOpaqueRuntimeEntry(entry) {
+  return OPAQUE_RUNTIME_PREFIXES.some((prefix) => entry.startsWith(prefix))
+}
+
+/**
+ * 纯判定：`bundle.resources` **不得**携带任何 HTML 页面。
+ *
+ * 为什么需要这条：`build/` 曾长期放着 `splash.html` / `plugin-recovery.html`
+ * 的**第二份拷贝**，既进了 `bundle.resources` 又和 `frontend/` 里的真页并存。
+ * 两份同名页只有一个会被窗口加载，另一份只会随包体发出去、日后漂移。编译期
+ * 看不出任何问题——build.rs 只校验 glob 能匹配到文件。
+ *
+ * 页面一律由 `frontendDist`（`src-tauri/frontend/`）提供，绝不进
+ * `bundle.resources`。所以判据不按「basename 是否与 frontend 同名」来放行——
+ * 那样 `resources/anything.html` 只要撞名/改名就能溜过。规则简化成：
+ *
+ * 1. `bundle.resources` 必须能解析出 ≥1 条（0 条 = 解析器失效或配置被掏空，判红，
+ *    不让守卫空转）；
+ * 2. **任何** shell 自有的 `.html`/`.htm` 字面条目 → 判红（不论文件名）；
+ * 3. shell 自有的通配 glob（`*` `?` `[` `{`）→ 判红：glob 无法逐项证明不含页面，
+ *    要么改成逐条列举，要么把整棵树登记为不透明运行时载荷；
+ * 4. 不透明运行时载荷树（`resources/{bin,node,harness,runtime}/`）豁免——那是
+ *    原样打包的第三方运行时，不是本仓产出的页面；
+ * 5. 含父目录段（`..`）的条目一律判红（会跳出树边界、绕过豁免）；字面目录按**实际
+ *    文件类型**判断（`is_dir()` 会递归收集，不以尾斜线为判据）。
+ * @param {{resources: string[]}} input
+ * @returns {Array<{kind: string, entry?: string, message: string}>}
+ */
+function auditBundlePages({ resources }, { isDir } = {}) {
+  const issues = []
+  if (!Array.isArray(resources) || resources.length === 0) {
+    issues.push({ kind: 'resources-empty', message: 'bundle.resources 解析出 0 条——配置被掏空或解析器失效，E9 无法作答' })
+    return issues
+  }
+  // 默认按 `src-tauri` 相对路径探测真实条目类型：Tauri 相对配置文件目录解析
+  // `bundle.resources`，且 `is_dir()` 会递归收集其下文件——不以尾斜线为判据。
+  const dirProbe =
+    isDir ||
+    ((entry) => {
+      try {
+        return statSync(join(projectRoot, 'src-tauri', entry)).isDirectory()
+      } catch {
+        return false
+      }
+    })
+  for (const entry of resources) {
+    if (typeof entry !== 'string') {
+      issues.push({
+        kind: 'entry-invalid',
+        entry: String(entry),
+        message: `bundle.resources 含非字符串条目（${JSON.stringify(entry)}）——配置结构异常，E9 无法核对`,
+      })
+      continue
+    }
+    // 父目录段（`..`）：会跳出所在树——如 `resources/harness/../ghost.html` 实际指向
+    // `resources/ghost.html`，既会绕过不透明树豁免，也不该出现在打包清单里。先拒绝。
+    if (entry.split(/[\\/]/).includes('..')) {
+      issues.push({
+        kind: 'entry-parent-dir',
+        entry,
+        message: `bundle.resources 含父目录段（${entry}）——会跳出所在目录、绕过不透明树边界；请改为规范化后的字面路径`,
+      })
+      continue
+    }
+    if (isOpaqueRuntimeEntry(entry)) continue
+    const isGlob = /[*?[\]{}]/.test(entry)
+    if (isGlob) {
+      issues.push({
+        kind: 'page-glob',
+        entry,
+        message: `bundle.resources 用 shell 自有 glob（${entry}）——无法证明它不会收进页面；请改为逐条列举，或把整棵树登记为不透明运行时载荷`,
+      })
+      continue
+    }
+    // 字面目录：末尾带 / 或 \，或（无尾斜线但）实际解析为目录——都会递归收进其下
+    // 所有文件（含潜在页面）。仅按尾斜线判断会漏掉 `resources/pages` 这种写法。
+    if (/[\\/]$/.test(entry) || dirProbe(entry)) {
+      issues.push({
+        kind: 'page-dir',
+        entry,
+        message: `bundle.resources 含字面目录 ${entry}——会递归收进其下所有文件（含潜在页面）；请改为逐条列举，或登记为不透明运行时载荷`,
+      })
+      continue
+    }
+    if (/\.html?$/i.test(entry)) {
+      issues.push({
+        kind: 'page-bundled',
+        entry,
+        message: `bundle.resources 打包了 HTML 页面 ${entry}——页面必须由 frontendDist 提供，不得进 bundle.resources（重复页/漂移风险）`,
+      })
+    }
+  }
+  return issues
+}
+
 // ---------------------------------------------------------------------------
 // 执行检查
 // ---------------------------------------------------------------------------
@@ -894,6 +1003,28 @@ function run() {
         '外层 Result 必须恒为 Ok，否则 invoke 直接 reject 并丢掉 code / category；' +
         '请改用 failed(<内层失败封套>)'
     )
+  }
+
+  // E9：被打包的页面必须真实存在且可达（防止 build/ 里的重复页再次混入）
+  const confText = read(tauriConfPath)
+  let bundleResources = null
+  if (!confText) {
+    error('E9', `找不到 ${tauriConfPath.slice(projectRoot.length + 1)}——无法核对打包页面清单`)
+  } else {
+    try {
+      bundleResources = JSON.parse(confText).bundle?.resources
+    } catch (cause) {
+      error('E9', `tauri.conf.json 解析失败（${cause.message}）——E9 无法核对打包页面`)
+    }
+  }
+  if (Array.isArray(bundleResources)) {
+    const pageEntries = bundleResources.filter((e) => typeof e === 'string' && /\.html?$/i.test(e))
+    notes.push(`打包资源：bundle.resources ${bundleResources.length} 条 · 其中页面 ${pageEntries.length} 个`)
+    for (const issue of auditBundlePages({ resources: bundleResources })) {
+      error('E9', issue.message)
+    }
+  } else if (confText) {
+    error('E9', 'tauri.conf.json 没有 `bundle.resources` 数组——E9 无法核对打包页面（配置结构变了？）')
   }
 }
 
@@ -1116,11 +1247,85 @@ function selfTest() {
     brokenBodies.length === 1 && brokenBodies[0].unparsed === '函数体花括号不配对'
   )
 
+  // --- E9：bundle.resources 不得携带 HTML 页面 ---
+  //
+  // 这条自检的意义：E9 平时几乎恒绿（本仓现在没有任何页面进 bundle.resources），
+  // 恒绿的检查最容易退化成空转。夹具钉死「非页面资源不误报」「任何 HTML 字面量都判红
+  // （不看 basename）」「shell 自有 glob 无法审计就判红」「不透明运行时树豁免」
+  // 「资源清单为空必须判红」——任何一条写歪都会立刻在这里响。
+  const e9 = (resources, opts) => auditBundlePages({ resources }, opts)
+  check(
+    'E9 夹具：非页面资源不产生问题',
+    e9(['resources/MANIFEST.json', 'resources/dsh-loader.gif', 'resources/app-icon.png']).length === 0
+  )
+  check(
+    'E9 夹具：不透明运行时载荷 glob 豁免（runtime/harness/node/bin）',
+    e9([
+      'resources/bin/*',
+      'resources/node/*',
+      'resources/harness/**/*',
+      'resources/runtime/**/*',
+    ]).length === 0
+  )
+  for (const html of ['resources/error.html', 'resources/plugin-recovery.html', 'resources/foo/bar.htm']) {
+    const issues = e9([html])
+    check(
+      `E9 夹具：任何 HTML 字面量都判红（${html}）`,
+      issues.length === 1 && issues[0].kind === 'page-bundled' && issues[0].entry === html
+    )
+  }
+  for (const glob of ['resources/**/*.html', 'resources/*.html', 'resources/**/*']) {
+    const issues = e9([glob])
+    check(
+      `E9 夹具：shell 自有 glob 无法审计 → 判红（${glob}）`,
+      issues.length === 1 && issues[0].kind === 'page-glob'
+    )
+  }
+  const e9Empty = e9([])
+  check(
+    'E9 夹具：bundle.resources 为空 → 判红（守卫不得空转）',
+    e9Empty.length === 1 && e9Empty[0].kind === 'resources-empty'
+  )
+  const e9Mixed = e9(['resources/app-icon.png', 'resources/error.html'])
+  check(
+    'E9 夹具：混合列表里合法项不掩盖 HTML（恰 1 条 page-bundled）',
+    e9Mixed.length === 1 && e9Mixed[0].kind === 'page-bundled'
+  )
+  const e9Boundary = e9(['resources/runtime-assets/x.html'])
+  check(
+    'E9 夹具：前缀边界 resources/runtime-assets/ 不被当成不透明树（应 page-bundled）',
+    e9Boundary.length === 1 && e9Boundary[0].kind === 'page-bundled'
+  )
+  const e9Dir = e9(['resources/pages/'])
+  check(
+    'E9 夹具：字面目录条目 → page-dir',
+    e9Dir.length === 1 && e9Dir[0].kind === 'page-dir'
+  )
+  const e9DirNoSlash = e9(['resources/pages'], { isDir: (entry) => entry === 'resources/pages' })
+  check(
+    'E9 夹具：无尾斜线的真实目录 → page-dir（按 is_dir 判定，不只认尾斜线）',
+    e9DirNoSlash.length === 1 && e9DirNoSlash[0].kind === 'page-dir'
+  )
+  const e9ParentDir = e9(['resources/harness/../ghost.html'])
+  check(
+    'E9 夹具：父目录段跳出树 → entry-parent-dir（不被不透明前缀豁免吞掉）',
+    e9ParentDir.length === 1 && e9ParentDir[0].kind === 'entry-parent-dir'
+  )
+  const e9FileOk = e9(['resources/MANIFEST.json'], { isDir: () => false })
+  check('E9 夹具：普通资源文件（is_dir=false）继续通过', e9FileOk.length === 0)
+  const e9NonStr = e9(['resources/ok.png', 123])
+  check(
+    'E9 夹具：非字符串条目 → entry-invalid（不静默跳过）',
+    e9NonStr.length === 1 && e9NonStr[0].kind === 'entry-invalid'
+  )
+
   if (failed > 0) {
     console.error(`verify-ipc-surface self-test: ${failed} 项失败`)
     process.exit(1)
   }
-  console.log('verify-ipc-surface self-test: 全部通过（含缺分支/守卫早退/注释三组 E7 夹具 + E8 命令体夹具）')
+  console.log(
+    'verify-ipc-surface self-test: 全部通过（含缺分支/守卫早退/注释三组 E7 夹具 + E8 命令体夹具 + E9 打包页面夹具）'
+  )
 }
 
 // ---------------------------------------------------------------------------

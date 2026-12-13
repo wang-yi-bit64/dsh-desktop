@@ -36,8 +36,11 @@ Thumbs.db
 # 技能实体在 .agents/skills/ 入库，可用 npx skills experimental_install 恢复）
 .claude/
 
-# Local machine-specific linker/toolchain config (see .cargo/config.toml header)
-.cargo/
+# Local machine-specific Cargo config (mirrors / build target-dir). The checked-in
+# template lives at src-tauri/.cargo/config.toml.example — copy it to config.toml
+# only when you actually need the CN mirror; do not commit the real config.
+.cargo/config.toml
+src-tauri/.cargo/config.toml
 
 # 临时升级工作区（0.1.5-rc.1 移植；完成后删除）
 .upgrade-scratch/

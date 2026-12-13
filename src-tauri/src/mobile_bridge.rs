@@ -1601,6 +1601,13 @@ mod tests {
                     match (*script)(&path) {
                         StubReply::Raw(response) => {
                             let _ = stream.write_all(&response).await;
+                            // 显式半关闭（FIN）而不是只依赖 drop：macOS runner 上
+                            // 「客户端还在读大响应、服务端套接字被关闭」的瞬间可能
+                            // 被内核判成 RST，读端于是收到 ConnectionReset，把要断言
+                            // 的 InvalidData 顶掉（v2_6 响应头超限用例的偶发红）。
+                            // 先 flush 再 shutdown 走正常 FIN 挥手。
+                            let _ = stream.flush().await;
+                            let _ = stream.shutdown().await;
                         }
                         StubReply::Silent => {
                             // 连接保持打开、不发任何字节：被测方必须靠自己的
@@ -1652,6 +1659,36 @@ mod tests {
             requests,
             task: handle,
         }
+    }
+
+    /// 转发一次，但把**传输层**的 `ConnectionReset` 当作可重试的偶发竞态。
+    ///
+    /// 背景：`v2_6_response_head_cap_is_enforced_below_the_combined_cap` 在 macOS
+    /// runner 上偶发 `ConnectionReset`，而不是期望的 `InvalidData`（见
+    /// `docs/roadmap.md` H0-g3）。根因是测试桩「写完整段大响应后关闭连接」与客户端
+    /// 「仍在读」之间的握手竞态：内核可能把服务端的 close 判成 RST，读端于是先拿到
+    /// reset，来不及走到「响应头超限」这句判据。
+    ///
+    /// 处理原则（**不削弱断言**）：只对 `ConnectionReset` 重试；任何非 reset 的结果
+    /// （包括成功或 `InvalidData`）立即返回。若判据真回归成稳定 reset，重试耗尽后
+    /// 仍然失败——所以它挡不住真问题，只是不让 OS 竞态偶发染红。
+    async fn forward_retrying_transport_reset(
+        target: &str,
+        limits: ForwardLimits,
+        attempts: usize,
+    ) -> std::io::Result<Response> {
+        let mut last_reset = None;
+        for _ in 0..attempts.max(1) {
+            let outcome =
+                forward_request_with_limits(target, &serde_json::json!({}), None, limits).await;
+            match outcome {
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
+                    last_reset = Some(error);
+                }
+                other => return other,
+            }
+        }
+        Err(last_reset.expect("attempts.max(1) 保证至少尝试一次"))
     }
 
     /// 桥自己的 HTTP 客户端（V2-5 / V2-8：直接打真实监听端口，
@@ -2431,11 +2468,10 @@ mod tests {
                 "夹具总缓冲必须低于组合上限，才能证明是响应头上限生效"
             );
             let stub = spawn_stub(move |_| StubReply::Raw(response.clone())).await;
-            let outcome = forward_request_with_limits(
+            let outcome = forward_retrying_transport_reset(
                 &format!("{}/api/session/list", stub.base_url()),
-                &serde_json::json!({}),
-                None,
                 limits,
+                4,
             )
             .await;
             if head_bytes == head_cap {

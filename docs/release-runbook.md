@@ -267,15 +267,19 @@ gh release view "$TAG" --json assets --jq '.assets[]|"\(.size)\t\(.name)"' | sor
 ```
 
 **发布后核对（自动化，2026-09-24 起）**：上面那个「数资产个数」的人工步骤现在有脚本了——
-`npm run gate -- release-assets -- --check-release <tag>` 会**逐项比对资产名字**，而不只是数个数：
+`node scripts/verify-release-assets.mjs --check-release <tag>` 会**逐项比对资产名字**，而不只是数个数：
 
 ```bash
 TAG=v0.7.0-alpha.7
-npm run gate -- release-assets -- --check-release "$TAG"
+node scripts/verify-release-assets.mjs --check-release "$TAG"
 # 通过 → ✅ Release <tag> 的资产清单完整（13 项）
 # 失败 → 逐条列出缺了哪一项（含 kind / platform），并单独报「出现了 CLI 资产」
-npm run gate -- release-assets -- --print-expected   # 打印期望清单，供人工比对
+node scripts/verify-release-assets.mjs --print-expected   # 打印期望清单，供人工比对
 ```
+
+> 不能写成 `npm run gate -- release-assets -- --check-release …`：`scripts/gates.mjs` 的
+> `parseArgs` 会把任何不认识的 `--` 参数当用法错误（退出码 2）拒掉，`--check-release`
+> 根本透传不到脚本。带参数的核对一律直接调 `node scripts/verify-release-assets.mjs`。
 
 ⚠️ **为什么必须有脚本而不是照旧人工数个数**：F13（2026-09-24 发现）的形态是
 「CLI 通道退役时只数了 `cli-publish` 的一类职责，便携版『核验 + 上传』那半截没被搬走」

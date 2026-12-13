@@ -25,7 +25,7 @@
 |------|------|----------|----------------|
 | **本文件 `docs/roadmap.md`** | **顶层：定位 / 边界 / 阶段** | 长期 | **权威序列**：规定各阶段的先后与验收 |
 | [`dsh-desktop-redesign-architecture-and-plan.md`](dsh-desktop-redesign-architecture-and-plan.md) | 目标架构 + 设计 | 五层模型、错误模型 | **设计权威**：本文件引用它，不重写；与归档决定的冲突已在 §8 裁决 |
-| [`dev-plan-hardening-and-differentiation.md`](dev-plan-hardening-and-differentiation.md) | 近端施工 | 批次 H~N | H0 阶段主体；H/J/K/I ✅，L/M/N 🕓 |
+| [`dev-plan-hardening-and-differentiation.md`](dev-plan-hardening-and-differentiation.md) | 近端施工 | 批次 H~N | H0 阶段主体；H/J/K/I/L/M ✅（L/M 2026-12-12），N 🕓 |
 | [`dev-plan-defect-remediation.md`](dev-plan-defect-remediation.md) | 缺陷治理 | D1~D13、S0~S7、决策 C1~C8 | H1/H2 的施工账本（S6 大部 ✅；S4-3/S5/S6-4 余项 🕓）；**批次状态的单一账本主体**（`verify-plan-facts` C3 被测方） |
 | [`dev-plan-claim-discipline-defects.md`](dev-plan-claim-discipline-defects.md) | 宣称纪律 + 工程治理 | CD01~CD23、阶段 0~6 | 阶段 0~2 ✅（PR #19）；阶段 3~6 🕓 |
 | [`dev-plan-external-assessment-response.md`](dev-plan-external-assessment-response.md) | 可靠性验证 | V0~V6 | V0/V2/V3/V6 已落地、V1 部分落地（按 CD 计划 §1.4/CD13 口径，见下方对账注记）；V4 条件触发、V5 并入 CD §7.3 |
@@ -36,12 +36,12 @@
 | [`dev-plan-cli-distribution.md`](dev-plan-cli-distribution.md) | CLI / 运行时载荷 | 发布通道 | CLI 发布线 🗄️ 已退役（2026-09-24）；Phase 2 独立载荷包条件触发 |
 | [`harness-packaging-and-compatibility.md`](harness-packaging-and-compatibility.md) | 专项长期 | 产物瘦身与补丁脆弱性 A/B/C | H2/H3 的**打包侧子方案** |
 
-> 🔴 **台账对账注记（2026-12-07 核实，属 CD13 形态）**：V 批次状态在两份文档里**互相矛盾**——
-> `dev-plan-external-assessment-response.md` 头部仍写「V1~V6 待开工」，而 CD 计划 §1.4 已记
-> V1 部分落地、V6 已落地，CD13 取证行记 V1/V2/V6 已落地（V2 的落地物 = `docs/incidents/mobile-bridge-audit.md`，
-> 文件在），CD14（=V3）随 PR #19 落地。同型问题还有 CD 计划 §8.1 写「官方已有 **Tauri 2**
-> 桌面端」——**事实错误**，官方桌面是 **Electron**（附录 A，2026-12-07 核实）。
-> 这些对账是 H0-g 的施工项（§6），不是本文件的裁决对象；本文件只登记矛盾存在，不改写他档正文。
+> ✅ **台账对账注记（2026-12-07 核实，2026-12-12 已对账，H0-g4）**：原 V 批次状态在两份文档里
+> 互相矛盾（`dev-plan-external-assessment-response.md` 头部曾写「V1~V6 待开工」，而上游台账已记
+> V1/V2/V6 落地、V3 随 PR #19 落地）。现已统一：该档头部按 CD13「唯一账本」原则改为如实陈述
+> （V1/V2/V6 已落地、V3 随 PR #19、V4 条件触发、V5 并入 CD §7.3）。另一处 CD 计划 §8.1 的
+> 「官方已有 **Tauri 2** 桌面端」事实错误也已改正——官方桌面是 **Electron `^44`**（附录 A）。
+> 唯一账本仍是本文件 §1 的计划文档表。
 
 **阅读顺序**：本文件 §2~§4（战略）→ §6（阶段）→ §8（待裁决）→ 再进具体施工文档。
 
@@ -122,9 +122,10 @@ L5  Compatibility   —  Provider / Tool-Calling 兼容层（**仅在满足复�
 - Tauri Shell → Cordis 内部 registry
 
 L1→L2 的接线已按 [ADR-064](adr/064-shell-adopts-l2-supervisor.md) 落地；L2 的零窗口层依赖已有
-传递闭包守卫（`verify-dsh-host-headless`，S6-1）。**H0-f 边界契约文档仍未开工**：把「哪些问题归
-DSH、哪些归 Desktop」逐条写死，每条都要能回答「它能不能在没有窗口系统的机器上被测试」（INV-6）。
-官方桌面已有自己的宿主协议与状态归属声明（附录 A），边界契约应**对照它写**，避免两边各说各话。
+传递闭包守卫（`verify-dsh-host-headless`，S6-1）。**H0-f 边界契约文档已落地（2026-12-12）**：
+[`docs/boundary-contract.md`](boundary-contract.md) 把「哪些问题归 DSH、哪些归 Desktop」逐条写死，
+每条都回答「它能不能在没有窗口系统的机器上被测试」（INV-6），并对照官方 Electron 桌面的
+状态归属声明（附录 A）列出差异，避免两边各说各话。
 
 ---
 
@@ -173,30 +174,31 @@ preset-transfer 整链退役；2026-10-07 再退役 1 个）。但 2026-10-29 �
 时间以"投入"而非日历计，**每阶段独立可交付、可回滚**。v1 的月份估算作废——单人零预算下
 唯一诚实的排序是依赖与风险，不是日历。
 
-### H0 — 加固与边界固化 · 🟡 进行中（H/J/K/I ✅；**H0-g 新增**；L/M/H0-f 🕓）
+### H0 — 加固与边界固化 · 🟡 进行中（H/J/K/I ✅；L/M/H0-f ✅ 2026-12-12；**仅剩 H0-g**）
 
 | 项 | 内容 | 状态 |
 |----|------|------|
 | H0-a~c | 风险哨兵 / 宣称纪律 / 门禁可信度（批次 H/K/J） | ✅（2026-09-13 随 v0.3.0 发布；该 tag 已随旧模型于 2026-11-15 清退，证据以提交 `f9a4ea2` / `6b16ac4` 与 release-runbook 清退记录为准） |
-| **H0-g** | **运维急修与台账对账（v2 新增，最高优先）**，明细见下表 | 🕓 |
-| H0-d | 构建卫生（批次 L）：区域镜像去隐式、Node 口径统一、一行 bootstrap、重复资产 | 🕓 |
-| H0-e | 运维韧性（批次 M）：签名密钥 runbook（M1，与 0.2-A4 合并）、更新源故障演练（M2）、bus-factor runbook（M3） | 🕓 |
-| H0-f | 边界契约文档（§4），对照官方桌面的状态归属声明写 | 🕓 |
+| **H0-g** | **运维急修与台账对账（v2 新增，最高优先）**，明细见下表 | 🕓（g2/g3/g4/g5 已闭环；仅 g1 待账号侧换发 PAT，2026-12-12） |
+| H0-d | 构建卫生（批次 L）：区域镜像去隐式、Node 口径统一、一行 bootstrap、重复资产 | ✅ 2026-12-12（L2 此前已完成；L1/L3/L4 本次落地，见 `dev-plan-hardening-and-differentiation.md` 批次 L） |
+| H0-e | 运维韧性（批次 M）：签名密钥 runbook（M1，与 0.2-A4 合并）、更新源故障演练（M2）、bus-factor runbook（M3） | ✅ 2026-12-12（`docs/runbook/` 三篇 + `gate -- signing-key-backup` + 更新失败分类测试） |
+| H0-f | 边界契约文档（§4），对照官方桌面的状态归属声明写 | ✅ 2026-12-12（[`docs/boundary-contract.md`](boundary-contract.md)） |
 
 **H0-g 明细（2026-12-07 调查结论，逐项有现场证据）**：
 
 | 项 | 现场 | 处置 |
 |----|------|------|
-| g1 Drift 每日红 | 仅 `dependabot security updates switch` job 失败：`DSH_REPO_ADMIN_TOKEN` PAT 失效（HTTP 401），门禁按设计 fail-closed；其余三个 job 全绿。2026-12-07 复核运行记录：自 2026-11-08 起 **28 次定时运行全红**（最后一次绿 2026-11-07；12-02 无运行记录） | 换发 PAT（`docs/commands.md` §20j）或按 drift.yml 自身注释把该 job 降为手动——**§8 决策点 7** |
+| g1 Drift 每日红 | 仅 `dependabot security updates switch` job 失败：`DSH_REPO_ADMIN_TOKEN` PAT 失效（HTTP 401），门禁按设计 fail-closed；其余三个 job 全绿。2026-12-07 复核运行记录：自 2026-11-08 起 **28 次定时运行全红**（最后一次绿 2026-11-07；12-02 无运行记录） | ✅ 已裁决（2026-12-12，决策点 7 选 A）：换发 fine-grained PAT（`Administration: Read`）并更新 secret `DSH_REPO_ADMIN_TOKEN`。**这是账号侧操作，只能维护者执行**；续期步骤见 `docs/commands.md` §20j，日历提醒已写入 `docs/runbook/README.md`。secret 更新后等下一次定时档验证转绿 |
 | g2 定时 CI 连红 | 2026-12-07 复核：自 2026-11-21 起 **15 次定时运行全红**（最后一次绿 2026-11-20；12-02 无运行记录）。最近一次定时（2026-12-06，main@d49a639）三平台红：Linux cargo-deny 三条告警、Windows 打包自测归档读回失败、macOS 两个 mobile_bridge 网络测试偶发 | **两类确定性根因已实证修复**（2026-12-07 手动 dispatch run 47782184742，main@7fc00e7）：**Linux 腿全绿**（cargo-deny 过——url/cookie 已升到 Solution 要求线、pin-project-lite 脱离 yanked 版，随 PR #34 进 Cargo.lock）；**Windows 腿全绿**（两个打包自测过——根因是 runner 镜像上 `Expand-Archive` 对合法归档解出空目录，PR #34 实测取证后改用 `%SystemRoot%\System32\tar.exe`，#36 修硬）。**唯一残余红 = g3 flaky**（macOS 单测）。doc-tests 为 schedule-only（`ci.yml`），dispatch 不覆盖；本地 full 档（fast + doc-test，Linux 本机）2026-12-07 已 64 步全绿，**三平台定时档全绿仍待 cron 实证** |
-| g3 macOS flaky | `mobile_bridge` 真实网络测试偶发 `Connection reset by peer`；2026-12-07 dispatch 再次复现（`v2_6_response_head_cap…` 单条，76/77 过）：期望 `InvalidData`（头部超限拒绝）实得 `ConnectionReset`——服务端先断连接的竞态，**是当前定时 CI 转绿的唯一测试侧障碍** | 归因后加固（重试或环境隔离），不得一删了之——它们是 V2 对抗面的一部分 |
-| g4 台账矛盾 | V 批次状态两档打架；CD §8.1「官方已有 Tauri 2 桌面端」事实错误（官方是 Electron） | 按 CD13 机制对账（`verify-plan-facts` 账本侧），修正错误事实句 |
-| g5 本地评审栈未入库 | `tools/local-review/`（ADR-065 的本地 CLI 评审栈）整目录 untracked；含 `.env`（600 权限，**永不入库**） | 入库（排除 secrets）或明确留本地——**§8 决策点 9** |
+| g3 macOS flaky | `mobile_bridge` 真实网络测试偶发 `Connection reset by peer`；2026-12-07 dispatch 再次复现（`v2_6_response_head_cap…` 单条，76/77 过）：期望 `InvalidData`（头部超限拒绝）实得 `ConnectionReset`——服务端先断连接的竞态，**是当前定时 CI 转绿的唯一测试侧障碍** | ✅ 2026-12-12 加固（未删测试）：① 测试桩 `Raw` 分支改为 `flush` + `shutdown()` 显式 FIN，减少「写大响应后 close」被判 RST 的握手竞态；② `v2_6_response_head_cap…` 改用 `forward_retrying_transport_reset`，**只**对 `ConnectionReset` 重试且最终仍要求 `InvalidData`（判据回归成稳定 reset 时仍会红）。待 macOS 定时档实证 |
+| g4 台账矛盾 | V 批次状态两档打架；CD §8.1「官方已有 Tauri 2 桌面端」事实错误（官方是 Electron） | ✅ 2026-12-12 已对账：V 档头部改为如实状态（以 roadmap §1 为唯一账本）；CD §8.1 事实句改正为 Electron `^44`。`verify-plan-facts` 的账本侧机制（CD13 阶段 4）仍未自动化，后续靠该守卫继续收口 |
+| g5 本地评审栈未入库 | `tools/local-review/`（ADR-065 的本地 CLI 评审栈）曾有整目录 untracked；含 `.env`（600 权限，**永不入库**） | ✅ 已核实（2026-12-12）：该目录**已在仓库中**（13 个文件入库，随 `c23777a` 2026-12-10 进入），`.env` 由子 `.gitignore` 排除、未被跟踪。决策点 9 采纳 A（入库），现状即目标 |
 
 **退出判据**：定时 CI 与 Drift 在当前 main 上恢复全绿（或按裁决降级并留痕）；台账矛盾清零；
-L/M/H0-f 交付。**当前阻塞收敛为两项**：g1 的 PAT 裁决 + g3 的 flaky 加固（g2 两类确定性根因
-已于 2026-12-07 dispatch 实证修复）。**每日红哨兵是最大的「破窗」风险**——哨兵红成常态后，
-真漂移来了也没人看（§11）。
+L/M/H0-f 已交付（2026-12-12）。**台账矛盾已清零**（g4）；g5 已核实为已入库；g2 两类确定性根因已于
+2026-12-07 dispatch 实证修复；g3 已加固、待 macOS 定时档实证转绿。**当前唯一未闭环是 g1**：决策点 7 已选 A
+（换发 PAT），但 secret 更新是账号侧操作，只能等维护者完成后由下一次定时档验证转绿。
+**每日红哨兵是最大的「破窗」风险**——哨兵红成常态后，真漂移来了也没人看（§11）。
 
 ### H1 — 资产化 `dsh-host` · 🟢 大部完成（S6 批次兑现）
 
@@ -309,23 +311,24 @@ GUI 冒烟与 fault-inject 的硬门禁化已按 J 批次落地；定时 CI + dr
 OS 层签名/公证**不做**；minisign 更新链**单密钥 + runbook**，不引入双公钥过渡。
 备份/恢复演练 = M1 与 0.2-A4 合并执行。
 
-### 决策点 7 — Drift 的 dependabot-setting job（v2 新增，H0-g1）
+### 决策点 7 — Drift 的 dependabot-setting job（v2 新增，H0-g1）· ✅ 已裁决 A（2026-12-12）
 
-- **A（推荐）— 换发 fine-grained PAT**（Administration: Read，`docs/commands.md` §20j）：
-  保住「每日自动核对安全更新开关」的哨兵价值；成本 = 周期性的密钥续期纪律（写进 M3 runbook）。
-- **B — 该 job 降为手动**：按 drift.yml 自身注释的退路执行，删除每日 fail-closed 红；
-  代价 = 安全更新开关回到「人工记得才核对」。**不得**改回 `GITHUB_TOKEN` 假绿（工作流注释明令禁止）。
+- **A（采纳）— 换发 fine-grained PAT**（Administration: Read，`docs/commands.md` §20j）：
+  保住「每日自动核对安全更新开关」的哨兵价值；成本 = 周期性的密钥续期纪律（已写入
+  `docs/runbook/README.md` 的「凭证续期日历」）。**待维护者在账号侧换发并更新 secret**。
+- **B — 该 job 降为手动**（未采纳）：删除每日 fail-closed 红，代价是安全更新开关回到「人工记得才核对」。
+  **不得**改回 `GITHUB_TOKEN` 假绿（工作流注释明令禁止）。
 
 ### 决策点 8 — 0.8 DoD 收缩（v2 新增，维护者裁决权在 0.8 计划 §26）
 
 26 项 DoD 收缩至 ~12 项核心的建议已登记未裁决。**A（推荐）— 收缩**：余项降为跟踪项，
 与 ADR-047 完成线口径一致；B — 维持全量。裁决前按全量执行（该文件现行约定）。
 
-### 决策点 9 — `tools/local-review/` 评审栈的处置（v2 新增，H0-g5）
+### 决策点 9 — `tools/local-review/` 评审栈的处置（v2 新增，H0-g5）· ✅ 已裁决 A（2026-12-12）
 
-- **A（推荐）— 入库**（`.env` 与 `.local-review/` 除外，`.gitignore` 已备）：ADR-065 裁定的
-  本地 CLI 评审是合并前双通道核查的一环，栈本身应可复现、可审计。
-- **B — 留本地不入库**：接受「评审环境只有维护者本机能复现」，在 ADR-065 后续段登记该代价。
+- **A（采纳，现状已如此）— 入库**：`tools/local-review/` 的 13 个文件已在仓库（`.env` 与
+  `.local-review/` 由子 `.gitignore` 排除，未被跟踪）。ADR-065 的本地 CLI 评审因此可复现、可审计。
+- **B — 留本地不入库**（未采纳）：接受「评审环境只有维护者本机能复现」的代价。
 
 ---
 
@@ -370,7 +373,7 @@ OS 层签名/公证**不做**；minisign 更新链**单密钥 + runbook**，不�
 | **官方桌面一旦公开发行** | 其更新 UX / 诊断 / 强制更新策略已成熟，H1 护城河被压缩到「第三方可验证证据 + Linux」 | H1 资产不依赖官方存亡；Linux（P1）与兼容工程（H2）是官方不做的部分 |
 | **上游破坏性变更** | minified 产物迁移已实证会击穿补丁锚点（2026-12-06） | drift 哨兵 + 兼容矩阵 + §5.3 退役复核 + 迁移工具链在役 |
 | **单人 bus factor** | 关键知识集中在一个人；PAT 续期这类运维纪律也在同一人身上 | M3 runbook（含密钥续期日历）；H0-f 边界契约降低理解成本 |
-| **台账漂移** | 多份计划文档状态互相矛盾（V 批次、CD §8.1 事实错误） | H0-g4 对账；`verify-plan-facts` C3 机制继续收口 |
+| **台账漂移** | 多份计划文档状态互相矛盾（V 批次、CD §8.1 事实错误） | ✅ H0-g4 已对账（2026-12-12）；`verify-plan-facts` C3 机制继续收口 |
 | **flaky 侵蚀门禁可信度** | macOS 真实网络测试偶发 reset | H0-g3 归因加固，不删测试 |
 | **兼容性语料被误读** | 跑通语料 ≠ 模型调用正确 | §5.2 诚实约束，对外不得夸大 |
 
@@ -384,7 +387,7 @@ OS 层签名/公证**不做**；minisign 更新链**单密钥 + runbook**，不�
   cli / desktop / desktop-host / desktop-publisher / plugin-market-generator / web 六 app；
   最近三个 GitHub Release **全部零资产**（源码 tag，无安装包）。
 - **官方桌面版**（上游 `apps/desktop`，npm 名 `@deepseek-ai/dsh-desktop`，private）：
-  **Electron ^44**（不是 Tauri——CD 计划 §8.1 的「Tauri 2」表述是事实错误，待 H0-g4 修正），
+  **Electron ^44**（不是 Tauri——CD 计划 §8.1 的「Tauri 2」表述是事实错误，已于 2026-12-12 由 H0-g4 修正），
   electron-builder / electron-updater；**仅 mac-arm64/x64 + win-x64，无 Linux**。
   已具备：私有 Desktop Provider 认证、`ELECTRON_RUN_AS_NODE` 内置运行时（不依赖系统 Node）、
   `app.asar` 携带完整生产依赖树、独占 `$DSH_HOME/profiles/desktop`、与 CLI 共享产品数据但
@@ -410,4 +413,4 @@ OS 层签名/公证**不做**；minisign 更新链**单密钥 + runbook**，不�
 1. **H0-g 运维急修**：决策点 7 裁决 → PAT 换发或 job 降级；确认定时 CI 在当前 main 全绿；
    g3 flaky 归因；g4 台账对账；决策点 9 裁决评审栈去向。
 2. **裁决 §8 决策点 1**（工程主轴）与 **决策点 8**（0.8 DoD 收缩），解锁批次 N 与 H3-d。
-3. H0 收尾（L/M/H0-f）→ H2 兼容工程主体 → H3-e 诚实复盘（完成线最后一条）。
+3. H0 收尾（L/M/H0-f 已于 2026-12-12 交付；剩 H0-g）→ H2 兼容工程主体 → H3-e 诚实复盘（完成线最后一条）。

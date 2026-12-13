@@ -57,6 +57,7 @@ pub enum UpdateStage {
     Restarting = 4,
     /// 终态：检查正常结束，或下载与安装都成功。
     Completed = 5,
+    // 显式写死判别值（不依赖声明顺序），`from_u8` 的字面量与之一一对应。
 }
 
 impl UpdateStage {
@@ -159,6 +160,8 @@ impl UpdateFailure {
     /// 说成「更新器不可用」。
     pub fn classify_at(stage: UpdateStage, error: impl std::fmt::Display) -> Self {
         let hint = Self::classify(&error);
+        // 阶段内细分会用到原文本（小写）；`classify` 已消费过一份，这里再取一份。
+        let text = error.to_string().to_ascii_lowercase();
         match stage {
             // 检查阶段：签名类不可重试；网络类可重试；其余不猜。
             UpdateStage::Checking => match hint {
@@ -166,12 +169,38 @@ impl UpdateFailure {
                 Self::CheckNetwork => Self::CheckNetwork,
                 _ => Self::Other,
             },
-            // 传输阶段：字节没走完就是下载问题。例外是验签类文本——那说明校验
-            // 发生在流里（或上游未来改了实现），宁可报「不可重试」。
-            UpdateStage::Downloading => match hint {
-                Self::SignatureRejected => Self::SignatureRejected,
-                _ => Self::DownloadNetwork,
-            },
+            // 传输阶段：默认把字节没走完当成下载问题（网络/传输）。但**磁盘满、权限、
+            // 临时目录创建失败**这类是环境问题——若也报成可重试的 E1006「网络」，用户会
+            // 被引导无限重试而永远看不到真正原因（磁盘/权限）。这些归环境类（E1003）。
+            // 验证类文本仍报「不可重试」；真正的传输截断（eof / reset / broken pipe）保持 E1006。
+            UpdateStage::Downloading => {
+                const ENV_IO: [&str; 6] = [
+                    "no space left",
+                    "permission denied",
+                    "read-only file system",
+                    "failed to create temporary",
+                    "temporary directory",
+                    "tempdir",
+                ];
+                // reqwest 会把请求 URL 拼进错误文本，而 URL 的路径段可能恰好含这些词
+                // （例如 `.../tempdir/update.zip`）。若对整段文本做子串匹配，就会把这个
+                // **网络**失败误判成磁盘/权限类的环境问题（E1006 → E1003），页面也随之
+                // 丢掉「检查网络后重试」的提示。因此先剔除 URL 令牌，只在真正的本地 I/O
+                // 诊断文本上匹配这些词——真实临时目录错误里不含 `://`，不受影响。
+                let diag = text
+                    .split_whitespace()
+                    .filter(|tok| !tok.contains("://"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if ENV_IO.iter().any(|h| diag.contains(h)) {
+                    Self::Other
+                } else {
+                    match hint {
+                        Self::SignatureRejected => Self::SignatureRejected,
+                        _ => Self::DownloadNetwork,
+                    }
+                }
+            }
             // 验签阶段：`download()` 在 `on_download_finish` 之后只做
             // `verify_signature`（上游 `:835-840`），这里失败只可能是验签失败。
             UpdateStage::Verifying => Self::SignatureRejected,
@@ -199,6 +228,25 @@ impl UpdateFailure {
             Self::CheckNetwork | Self::DownloadNetwork => ErrorCategory::Network,
             Self::Install | Self::SignatureRejected | Self::Other => ErrorCategory::Environment,
         }
+    }
+
+    /// 该失败是否值得让用户「重试」。
+    ///
+    /// 单一真相：只有网络类（检查/下载连不上）可重试；签名被拒、安装失败、未细分都
+    /// 重试无用（签名类要等新版本，装不上要查环境）。页面**不要**各自匹配错误码来猜。
+    ///
+    /// # 示例
+    ///
+    /// ```
+    /// use dsh_host::update_failure::UpdateFailure;
+    ///
+    /// assert!(UpdateFailure::CheckNetwork.retryable());
+    /// assert!(UpdateFailure::DownloadNetwork.retryable());
+    /// assert!(!UpdateFailure::SignatureRejected.retryable());
+    /// assert!(!UpdateFailure::Install.retryable());
+    /// ```
+    pub fn retryable(self) -> bool {
+        matches!(self, Self::CheckNetwork | Self::DownloadNetwork)
     }
 }
 
@@ -321,6 +369,53 @@ mod tests {
         assert_eq!(names.len(), probes.len(), "阶段名必须两两不同");
     }
 
+    /// 传输阶段的磁盘/临时目录/权限失败属环境问题，不得报成可重试的网络错误 E1006；
+    /// 真正的传输截断仍必须是 E1006。
+    #[test]
+    fn download_environment_errors_are_not_network_retry() {
+        for text in [
+            "No space left on device",
+            "failed to create temporary directory",
+            "Permission denied (os error 13)",
+            "read-only file system",
+        ] {
+            let failure = UpdateFailure::classify_at(UpdateStage::Downloading, text);
+            assert_ne!(
+                failure,
+                UpdateFailure::DownloadNetwork,
+                "文本 {text:?} 被误判为可重试的网络下载错误"
+            );
+            assert_eq!(
+                failure.code(),
+                codes::UPDATER_UNAVAILABLE,
+                "文本 {text:?} 应落到环境类错误（非网络可重试）"
+            );
+        }
+        // URL 路径里出现 `tempdir` 字样：reqwest 会把请求 URL 拼进错误文本，这仍是
+        // 网络失败（E1006），不得被当作本地临时目录环境错误（E1003）。
+        assert_eq!(
+            UpdateFailure::classify_at(
+                UpdateStage::Downloading,
+                "error sending request for url (https://cdn.example.com/tempdir/update.zip)"
+            )
+            .code(),
+            codes::UPDATE_DOWNLOAD_NETWORK,
+            "URL 中的 tempdir 路径段不得被当作本地 I/O 环境错误"
+        );
+        // 真正的传输截断仍是网络可重试 E1006。
+        for text in [
+            "connection reset by peer",
+            "unexpected end of file",
+            "broken pipe",
+        ] {
+            assert_eq!(
+                UpdateFailure::classify_at(UpdateStage::Downloading, text).code(),
+                codes::UPDATE_DOWNLOAD_NETWORK,
+                "文本 {text:?} 应判为网络下载错误 E1006"
+            );
+        }
+    }
+
     /// 验签与安装必须给出**不同**的码，否则「阶段能定位失败」无从谈起。
     #[test]
     fn verify_and_install_are_distinguishable() {
@@ -329,6 +424,71 @@ mod tests {
             UpdateFailure::classify_at(UpdateStage::Verifying, same_text).code(),
             UpdateFailure::classify_at(UpdateStage::Installing, same_text).code(),
         );
+    }
+
+    /// 更新源故障演练（M2）：`latest.json` 缺失/404 与端点不可达必须给出**可辨识的
+    /// 错误**，而不是被静默当成「没有新版本」。
+    ///
+    /// 为什么这条要单独钉住：`check()` 返回「无更新」和「检查失败」在旧代码里可能
+    /// 都表现为「页面没变化」——用户以为已是最新，实际是根本没连上。两者的区别
+    /// 必须落在**错误码**上，页面才能说清「你没有更新」还是「检查更新失败」。
+    #[test]
+    fn missing_release_json_is_an_error_not_silent_no_update() {
+        // tauri-plugin-updater 在端点返回 404 / 非 release JSON 时的典型文本。
+        for text in [
+            "Could not fetch a valid release JSON from the remote",
+            "unexpected http status: 404 Not Found",
+            "unexpected http status: 503 Service Unavailable",
+            "unexpected http status: 403 Forbidden",
+            "release json is missing required field: version",
+        ] {
+            let failure = UpdateFailure::classify_at(UpdateStage::Checking, text);
+            // 不得归成网络可重试（那不是「连不上」，是「端点给的东西不对」）。
+            assert_ne!(
+                failure,
+                UpdateFailure::CheckNetwork,
+                "文本 {text:?} 被误判为网络问题"
+            );
+            // 但必须是一个**错误码**，绝不冒充「没有更新」。
+            assert_eq!(
+                failure.code(),
+                codes::UPDATER_UNAVAILABLE,
+                "文本 {text:?} 必须给出可辨识错误码"
+            );
+            // E1003 的类别是 Environment（端点给的东西不对），不是网络。
+            assert_eq!(
+                failure.category(),
+                ErrorCategory::Environment,
+                "文本 {text:?} 的类别应为 Environment"
+            );
+        }
+    }
+
+    /// 重试判定只有一个来源：网络类可重试，其余不可。
+    #[test]
+    fn retryability_is_single_sourced() {
+        assert!(UpdateFailure::CheckNetwork.retryable());
+        assert!(UpdateFailure::DownloadNetwork.retryable());
+        assert!(!UpdateFailure::Install.retryable());
+        assert!(!UpdateFailure::SignatureRejected.retryable());
+        assert!(!UpdateFailure::Other.retryable());
+    }
+
+    /// 端点不可达属于可重试的网络错误：`E1005`，与「没有更新」明确区分。
+    #[test]
+    fn unreachable_update_endpoint_is_retryable_network_error() {
+        for text in [
+            "error sending request for url (https://example.invalid/latest.json)",
+            "dns error: failed to lookup address information",
+            "connection refused",
+            "request timed out",
+        ] {
+            assert_eq!(
+                UpdateFailure::classify_at(UpdateStage::Checking, text).code(),
+                codes::UPDATE_CHECK_NETWORK,
+                "文本 {text:?} 应判为可重试的网络错误 E1005"
+            );
+        }
     }
 
     /// 错误码与类别必须与 `codes` 的族号↔类别约定一致（否则 `gate -- ipc-surface`
