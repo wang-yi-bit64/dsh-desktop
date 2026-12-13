@@ -191,11 +191,20 @@ function auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText = null
     }
   }
 
-  // K4 —— 至少一份 .pub 备份，且指向配置公钥
-  const backupPubs = list.filter((b) => b.text != null)
-  if (backupPubs.length === 0) {
+  // K4 —— 至少一份 .pub 备份，且指向配置公钥。读取失败（权限/损坏）单独报，
+  // 别伪装成「没有备份」或「不匹配」（否则用户会去重新备份，而真正原因是读不了）。
+  const backupPubFiles = list.filter((b) => typeof b.name === 'string' && b.name.endsWith('.pub'))
+  const unreadablePubs = backupPubFiles.filter((b) => b.readError)
+  if (unreadablePubs.length > 0) {
+    issues.push({
+      kind: 'backup-unreadable',
+      message: `备份 .pub 无法读取：${unreadablePubs.map((b) => b.name).join(', ')}——权限/损坏，不能当成「没有备份」或「不匹配」`,
+    })
+  }
+  const backupPubs = backupPubFiles.filter((b) => b.text != null)
+  if (backupPubFiles.length === 0) {
     issues.push({ kind: 'no-backup', message: 'backup/ 下没有任何 .pub 备份——私钥丢失后不可恢复' })
-  } else if (expectedKeyLine && !backupPubs.some((b) => keysMatch(expectedKeyLine, b.text))) {
+  } else if (backupPubs.length > 0 && expectedKeyLine && !backupPubs.some((b) => keysMatch(expectedKeyLine, b.text))) {
     issues.push({ kind: 'backup-mismatch', message: 'backup/ 下的 .pub 全都与配置公钥不一致——备份对应的是别的密钥，救不了场' })
   }
 
@@ -246,9 +255,11 @@ function realCheck(args) {
     for (const name of names) {
       if (!name.endsWith('.pub')) continue
       const base = name.slice(0, -'.pub'.length) // dsh-desktop.key.<ts>.pub → dsh-desktop.key.<ts>
+      const pubText = readText(join(backupDir, name))
       backups.push({
         name,
-        text: readText(join(backupDir, name)) ?? '',
+        text: pubText,
+        readError: pubText == null,
         secretText: readText(join(backupDir, base)),
       })
     }
@@ -379,6 +390,26 @@ function selfTest() {
     auditKeyBackup({ ...base, expectedKeyLine: Buffer.alloc(41, 0x11).toString('base64') }).some(
       (i) => i.kind === 'no-key-id'
     )
+  )
+  check(
+    '备份 .pub 读取失败 → backup-unreadable（不伪装成 no-backup / mismatch）',
+    auditKeyBackup({
+      ...base,
+      backups: [{ name: 'bad.pub', text: null, readError: true, secretText: null }],
+    }).some((i) => i.kind === 'backup-unreadable')
+  )
+  check(
+    '主私钥材料被截断（157 字节）→ private-mismatch（不得当成正常）',
+    auditKeyBackup({ ...base, primarySecretText: Buffer.alloc(157, 0x22).toString('base64') }).some(
+      (i) => i.kind === 'private-mismatch'
+    )
+  )
+  check(
+    '备份私钥材料被截断（157 字节）→ backup-private-mismatch',
+    auditKeyBackup({
+      ...base,
+      backups: [{ name: 'a.pub', text: pub(A), secretText: Buffer.alloc(157, 0x22).toString('base64') }],
+    }).some((i) => i.kind === 'backup-private-mismatch')
   )
 
   if (failed > 0) {

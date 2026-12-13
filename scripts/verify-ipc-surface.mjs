@@ -762,7 +762,14 @@ function auditBundlePages({ resources }) {
     return issues
   }
   for (const entry of resources) {
-    if (typeof entry !== 'string') continue
+    if (typeof entry !== 'string') {
+      issues.push({
+        kind: 'entry-invalid',
+        entry: String(entry),
+        message: `bundle.resources 含非字符串条目（${JSON.stringify(entry)}）——配置结构异常，E9 无法核对`,
+      })
+      continue
+    }
     if (isOpaqueRuntimeEntry(entry)) continue
     const isGlob = /[*?[\]{}]/.test(entry)
     if (isGlob) {
@@ -770,6 +777,15 @@ function auditBundlePages({ resources }) {
         kind: 'page-glob',
         entry,
         message: `bundle.resources 用 shell 自有 glob（${entry}）——无法证明它不会收进页面；请改为逐条列举，或把整棵树登记为不透明运行时载荷`,
+      })
+      continue
+    }
+    // 字面目录（以 / 或 \ 结尾）：会递归收进其下所有文件（含潜在页面），不许放行。
+    if (/[\\/]$/.test(entry)) {
+      issues.push({
+        kind: 'page-dir',
+        entry,
+        message: `bundle.resources 含字面目录 ${entry}——会递归收进其下所有文件（含潜在页面）；请改为逐条列举，或登记为不透明运行时载荷`,
       })
       continue
     }
@@ -1245,6 +1261,26 @@ function selfTest() {
   check(
     'E9 夹具：bundle.resources 为空 → 判红（守卫不得空转）',
     e9Empty.length === 1 && e9Empty[0].kind === 'resources-empty'
+  )
+  const e9Mixed = e9(['resources/app-icon.png', 'resources/error.html'])
+  check(
+    'E9 夹具：混合列表里合法项不掩盖 HTML（恰 1 条 page-bundled）',
+    e9Mixed.length === 1 && e9Mixed[0].kind === 'page-bundled'
+  )
+  const e9Boundary = e9(['resources/runtime-assets/x.html'])
+  check(
+    'E9 夹具：前缀边界 resources/runtime-assets/ 不被当成不透明树（应 page-bundled）',
+    e9Boundary.length === 1 && e9Boundary[0].kind === 'page-bundled'
+  )
+  const e9Dir = e9(['resources/pages/'])
+  check(
+    'E9 夹具：字面目录条目 → page-dir',
+    e9Dir.length === 1 && e9Dir[0].kind === 'page-dir'
+  )
+  const e9NonStr = e9(['resources/ok.png', 123])
+  check(
+    'E9 夹具：非字符串条目 → entry-invalid（不静默跳过）',
+    e9NonStr.length === 1 && e9NonStr[0].kind === 'entry-invalid'
   )
 
   if (failed > 0) {

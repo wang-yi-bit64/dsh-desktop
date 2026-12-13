@@ -57,6 +57,7 @@ pub enum UpdateStage {
     Restarting = 4,
     /// 终态：检查正常结束，或下载与安装都成功。
     Completed = 5,
+    // 显式写死判别值（不依赖声明顺序），`from_u8` 的字面量与之一一对应。
 }
 
 impl UpdateStage {
@@ -217,6 +218,14 @@ impl UpdateFailure {
             Self::CheckNetwork | Self::DownloadNetwork => ErrorCategory::Network,
             Self::Install | Self::SignatureRejected | Self::Other => ErrorCategory::Environment,
         }
+    }
+
+    /// 该失败是否值得让用户「重试」。
+    ///
+    /// 单一真相：只有网络类（检查/下载连不上）可重试；签名被拒、安装失败、未细分都
+    /// 重试无用（签名类要等新版本，装不上要查环境）。页面**不要**各自匹配错误码来猜。
+    pub fn retryable(self) -> bool {
+        matches!(self, Self::CheckNetwork | Self::DownloadNetwork)
     }
 }
 
@@ -397,6 +406,8 @@ mod tests {
         for text in [
             "Could not fetch a valid release JSON from the remote",
             "unexpected http status: 404 Not Found",
+            "unexpected http status: 503 Service Unavailable",
+            "unexpected http status: 403 Forbidden",
             "release json is missing required field: version",
         ] {
             let failure = UpdateFailure::classify_at(UpdateStage::Checking, text);
@@ -412,7 +423,23 @@ mod tests {
                 codes::UPDATER_UNAVAILABLE,
                 "文本 {text:?} 必须给出可辨识错误码"
             );
+            // E1003 的类别是 Environment（端点给的东西不对），不是网络。
+            assert_eq!(
+                failure.category(),
+                ErrorCategory::Environment,
+                "文本 {text:?} 的类别应为 Environment"
+            );
         }
+    }
+
+    /// 重试判定只有一个来源：网络类可重试，其余不可。
+    #[test]
+    fn retryability_is_single_sourced() {
+        assert!(UpdateFailure::CheckNetwork.retryable());
+        assert!(UpdateFailure::DownloadNetwork.retryable());
+        assert!(!UpdateFailure::Install.retryable());
+        assert!(!UpdateFailure::SignatureRejected.retryable());
+        assert!(!UpdateFailure::Other.retryable());
     }
 
     /// 端点不可达属于可重试的网络错误：`E1005`，与「没有更新」明确区分。
