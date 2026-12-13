@@ -159,6 +159,8 @@ impl UpdateFailure {
     /// 说成「更新器不可用」。
     pub fn classify_at(stage: UpdateStage, error: impl std::fmt::Display) -> Self {
         let hint = Self::classify(&error);
+        // 阶段内细分会用到原文本（小写）；`classify` 已消费过一份，这里再取一份。
+        let text = error.to_string().to_ascii_lowercase();
         match stage {
             // 检查阶段：签名类不可重试；网络类可重试；其余不猜。
             UpdateStage::Checking => match hint {
@@ -166,12 +168,28 @@ impl UpdateFailure {
                 Self::CheckNetwork => Self::CheckNetwork,
                 _ => Self::Other,
             },
-            // 传输阶段：字节没走完就是下载问题。例外是验签类文本——那说明校验
-            // 发生在流里（或上游未来改了实现），宁可报「不可重试」。
-            UpdateStage::Downloading => match hint {
-                Self::SignatureRejected => Self::SignatureRejected,
-                _ => Self::DownloadNetwork,
-            },
+            // 传输阶段：默认把字节没走完当成下载问题（网络/传输）。但**磁盘满、权限、
+            // 临时目录创建失败**这类是环境问题——若也报成可重试的 E1006「网络」，用户会
+            // 被引导无限重试而永远看不到真正原因（磁盘/权限）。这些归环境类（E1003）。
+            // 验证类文本仍报「不可重试」；真正的传输截断（eof / reset / broken pipe）保持 E1006。
+            UpdateStage::Downloading => {
+                const ENV_IO: [&str; 6] = [
+                    "no space left",
+                    "permission denied",
+                    "read-only file system",
+                    "failed to create temporary",
+                    "temporary directory",
+                    "tempdir",
+                ];
+                if ENV_IO.iter().any(|h| text.contains(h)) {
+                    Self::Other
+                } else {
+                    match hint {
+                        Self::SignatureRejected => Self::SignatureRejected,
+                        _ => Self::DownloadNetwork,
+                    }
+                }
+            }
             // 验签阶段：`download()` 在 `on_download_finish` 之后只做
             // `verify_signature`（上游 `:835-840`），这里失败只可能是验签失败。
             UpdateStage::Verifying => Self::SignatureRejected,
@@ -319,6 +337,42 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), probes.len(), "阶段名必须两两不同");
+    }
+
+    /// 传输阶段的磁盘/临时目录/权限失败属环境问题，不得报成可重试的网络错误 E1006；
+    /// 真正的传输截断仍必须是 E1006。
+    #[test]
+    fn download_environment_errors_are_not_network_retry() {
+        for text in [
+            "No space left on device",
+            "failed to create temporary directory",
+            "Permission denied (os error 13)",
+            "read-only file system",
+        ] {
+            let failure = UpdateFailure::classify_at(UpdateStage::Downloading, text);
+            assert_ne!(
+                failure,
+                UpdateFailure::DownloadNetwork,
+                "文本 {text:?} 被误判为可重试的网络下载错误"
+            );
+            assert_eq!(
+                failure.code(),
+                codes::UPDATER_UNAVAILABLE,
+                "文本 {text:?} 应落到环境类错误（非网络可重试）"
+            );
+        }
+        // 真正的传输截断仍是网络可重试 E1006。
+        for text in [
+            "connection reset by peer",
+            "unexpected end of file",
+            "broken pipe",
+        ] {
+            assert_eq!(
+                UpdateFailure::classify_at(UpdateStage::Downloading, text).code(),
+                codes::UPDATE_DOWNLOAD_NETWORK,
+                "文本 {text:?} 应判为网络下载错误 E1006"
+            );
+        }
     }
 
     /// 验签与安装必须给出**不同**的码，否则「阶段能定位失败」无从谈起。

@@ -165,6 +165,14 @@ function auditKeyBackup({ expectedKeyLine, primaryText, primarySecretText = null
     issues.push({ kind: 'no-expected', message: '无法从 tauri.conf.json 解出公钥行——配置被改坏或字段搬家' })
   }
   const expectedKeyId = keyIdFromPublicKeyLine(expectedKeyLine)
+  // 配置公钥解不出 key id 时，K3/K5 的 id 比对会整段跳过、退化成「只查存在」——
+  // 那样一把完全不同的私钥也能让检查全绿。这里显式报错，绝不静默放行。
+  if (expectedKeyLine && !expectedKeyId) {
+    issues.push({
+      kind: 'no-key-id',
+      message: '配置公钥行解不出 key id（不是 42 字节的 minisign 公钥）——无法核对私钥，配置可能被截断/改坏',
+    })
+  }
 
   // K2 —— 主 .pub 在场且指向配置公钥
   if (primaryText == null) {
@@ -365,6 +373,12 @@ function selfTest() {
   check(
     '解不出期望公钥 → no-expected（不得因缺判据而静默通过）',
     auditKeyBackup({ ...base, expectedKeyLine: null }).some((i) => i.kind === 'no-expected')
+  )
+  check(
+    '期望公钥行长度不对（解不出 key id）→ no-key-id（不得跳过 id 比对放绿）',
+    auditKeyBackup({ ...base, expectedKeyLine: Buffer.alloc(41, 0x11).toString('base64') }).some(
+      (i) => i.kind === 'no-key-id'
+    )
   )
 
   if (failed > 0) {
