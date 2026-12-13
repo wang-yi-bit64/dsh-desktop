@@ -401,21 +401,13 @@ function selfTest() {
   const sec = (f) => `untrusted comment: minisign encrypted secret key\n${f.secretLine}\n`
   const key = A.pubLine
   const other = B.pubLine
-  // 真正「带口令」的私钥夹具：kdf_alg="Sc"，keynum 区（54..62）是 KDF 加密后的密文，
-  // 与任何公钥 key id 都无关——不能拿它当明文比对（真实加密私钥就是这个结构）。
-  const encryptedSecretLine = (() => {
-    const b = Buffer.alloc(158, 0x22)
-    b[0] = 0x45 // 'E'
-    b[1] = 0x64 // 'd' —— sig_alg "Ed"
-    b[2] = 0x53 // 'S'
-    b[3] = 0x63 // 'c' —— kdf_alg "Sc"（scrypt 加密）
-    b[4] = 0x42 // 'B'
-    b[5] = 0x32 // '2' —— chk_alg "B2"
-    // keynum_sk/sk/chk 都是 KDF 加密后的密文，与任何公钥 key id 无关
-    Buffer.alloc(8, 0x99).copy(b, 54)
-    return b.toString('base64')
-  })()
-  const secEnc = `untrusted comment: minisign encrypted secret key\n${encryptedSecretLine}\n`
+  // 该夹具是 **Tauri CLI 真实生成** 的一次性加密测试私钥（口令仅用于测试，**非发布密钥**）：
+  //   npx @tauri-apps/cli@2 signer generate -w /tmp/dshfix/testkey --password 'test-only-not-a-release-key'
+  // encryptedSecretRaw 即 `/tmp/dshfix/testkey` 的完整内容（Tauri 写出的 base64 包装 minisign 文档），
+  // 解出为 158 字节：sig_alg="Ed"、kdf_alg="Sc"、chk_alg="B2"，keynum 区为 KDF 密文（与任何公钥 key id 无关）。
+  // 固定夹具、不每次重生成，保证自检可重复；只使用测试口令，绝不使用真实发布私钥。
+  const encryptedSecretRaw = "dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5ClJXUlRZMEl5SHZzeHdSNGZBUE5HdXMzc1Z6WWx4WmZSM01NbEtKTHlGaEtJdjN3Y0tHOEFBQkFBQUFBQUFBQUFBQUlBQUFBQTk4Nm0rSVgwd0N3UmNSaytyZkh5dy9WY1Z3OEZ5Qk8xNmNwU3lNbWVvbER0SWFNTEFvWUk3bUVab0hSZEhzRkppSWYxbGh3SExyd2V1c1p5Q250Q2E1cVVEd2lXNzhBbzhWYm1icEJjT291TTlPclNNMEpCRm1vc3pzTHFFTklmRUNyMTUrMElqMlU9Cg=="
+  const secEnc = encryptedSecretRaw
 
   check('extractKeyLine 跳过 untrusted comment 头', extractKeyLine(pub(A)) === key)
   check('extractKeyLine 对空文本返回 null', extractKeyLine('') === null)
