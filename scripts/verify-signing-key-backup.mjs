@@ -155,9 +155,17 @@ function inspectSecretKeyText(text) {
     return { status: 'invalid' }
   }
   if (bytes.length !== 158) return { status: 'invalid' }
+  // 真实 minisign 私钥的 sig_alg 恒为 "Ed"。仅当 sig_alg="Ed" 且 kdf_alg="Sc" 时才是
+  // 「结构合法的加密私钥」；sig_alg="Ed" 且 kdf_alg 全 0 才是明文。其余（包括 158 字节
+  // 但算法标识不对的垃圾数据）一律判 invalid → 进入失败出口，不能误当「未检查」放行。
+  const sigAlg = bytes.subarray(0, 2)
   const kdfAlg = bytes.subarray(2, 4)
-  if (kdfAlg[0] !== 0 || kdfAlg[1] !== 0) return { status: 'encrypted' }
-  return { status: 'plain', keyId: bytes.subarray(54, 62).toString('hex') }
+  const isEd = sigAlg[0] === 0x45 && sigAlg[1] === 0x64
+  const isScrypt = kdfAlg[0] === 0x53 && kdfAlg[1] === 0x63
+  const kdfIsZero = kdfAlg[0] === 0 && kdfAlg[1] === 0
+  if (isEd && isScrypt) return { status: 'encrypted' }
+  if (isEd && kdfIsZero) return { status: 'plain', keyId: bytes.subarray(54, 62).toString('hex') }
+  return { status: 'invalid' }
 }
 
 /** 便捷取 key id：明文私钥返回 hex，加密/无效返回 null（调用方据此区分，不硬判）。 */
@@ -351,7 +359,12 @@ function realCheck(args) {
   const { issues, warnings } = auditKeyBackupDetailed({ expectedKeyLine, primaryText, primarySecretText, backups })
   for (const warning of warnings) console.warn(`  ⚠️ [${warning.kind}] ${warning.message}`)
   if (issues.length === 0) {
-    console.log('  ✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致（静态一致性）')
+    if (warnings.length > 0) {
+      // 有「未检查」项时**不得**宣称全部一致，否则会把未验证当成已验证放行。
+      console.log(`  ⚠️ 未发现不一致，但有 ${warnings.length} 项「未检查」（见上方警告）——静态检查无法证明加密私钥与公钥配对`)
+    } else {
+      console.log('  ✅ 配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub 全部一致（静态一致性）')
+    }
     console.log('  ⚠️ 静态检查不证明私钥可签名；发布前请按 rotate-signing-key.md §C 做恢复演练。')
     return 0
   }
@@ -375,6 +388,8 @@ function selfTest() {
     const pubBytes = Buffer.alloc(42, 0x11)
     Buffer.from(idHex, 'hex').copy(pubBytes, 2)
     const secBytes = Buffer.alloc(158, 0x22)
+    secBytes[0] = 0x45 // 'E'
+    secBytes[1] = 0x64 // 'd' —— 真实 minisign 私钥 sig_alg 恒为 "Ed"
     secBytes[2] = 0 // kdf_alg 全 0 = 无口令，keynum 区为明文
     secBytes[3] = 0
     Buffer.from(idHex, 'hex').copy(secBytes, 54)
@@ -391,10 +406,13 @@ function selfTest() {
   const encryptedSecretLine = (() => {
     const b = Buffer.alloc(158, 0x22)
     b[0] = 0x45 // 'E'
-    b[1] = 0x64 // 'd'
+    b[1] = 0x64 // 'd' —— sig_alg "Ed"
     b[2] = 0x53 // 'S'
-    b[3] = 0x63 // 'c' → scrypt 加密
-    Buffer.alloc(8, 0x99).copy(b, 54) // 密文占位，故意 ≠ 任何公钥 key id
+    b[3] = 0x63 // 'c' —— kdf_alg "Sc"（scrypt 加密）
+    b[4] = 0x42 // 'B'
+    b[5] = 0x32 // '2' —— chk_alg "B2"
+    // keynum_sk/sk/chk 都是 KDF 加密后的密文，与任何公钥 key id 无关
+    Buffer.alloc(8, 0x99).copy(b, 54)
     return b.toString('base64')
   })()
   const secEnc = `untrusted comment: minisign encrypted secret key\n${encryptedSecretLine}\n`
@@ -477,6 +495,15 @@ function selfTest() {
   check(
     '加密备份私钥 → 报 backup-private-id-unchecked 警告',
     encBackup.warnings.some((w) => w.kind === 'backup-private-id-unchecked')
+  )
+  // 158 字节但算法标识不对（sig_alg≠"Ed"）的垃圾数据 → invalid → 必须进入失败出口，
+  // 不能因为「非全 0 kdf」就当成加密私钥报「未检查」放行。
+  const garbage158 = Buffer.alloc(158, 0x22).toString('base64')
+  check(
+    '158 字节无效数据（算法标识不对）→ private-mismatch（不报未检查）',
+    auditKeyBackupDetailed({ ...base, primarySecretText: garbage158 }).issues.some(
+      (i) => i.kind === 'private-mismatch'
+    )
   )
   check(
     '无 .pub 备份 → no-backup',

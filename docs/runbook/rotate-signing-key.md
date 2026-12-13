@@ -94,7 +94,7 @@
    OFFLINE=<挂载到独立介质的路径；或先导出到密码管理器>
    cp ~/.tauri/dsh-desktop.key      "$OFFLINE/dsh-desktop.key.$TS"
    cp ~/.tauri/dsh-desktop.key.pub  "$OFFLINE/dsh-desktop.key.$TS.pub"
-   # 然后**从该独立副本**按 §C 做一次恢复演练（拷进临时目录签名、用配置公钥验签），
+   # 然后**从该独立副本**按 §C 做一次恢复演练（拷进临时目录签名、用新公钥即 $PRIMARY.pub 验签），
    # 证明这份离线副本真能救场——只落在同一块盘上的 backup/ 不算「有独立备份」。
    ```
 
@@ -163,8 +163,18 @@
 ## C. 备份恢复演练（建议每季度 / 每次轮换前）
 
 `verify-signing-key-backup.mjs` 只做**静态一致性**检查：key id 一致只说明静态上私钥与公钥
-指向同一密钥，**但证明不了**备份私钥能解密、能签出被该公钥验证的签名。用一份**离线副本**在
-临时目录签一个一次性文件，再用配置公钥验签——这才是「备份真能救场」的可证伪判据。
+指向同一密钥，**但证明不了**备份私钥能解密、能签出被该公钥验证的签名。用一份**独立介质上的
+离线副本**在临时目录签一个一次性文件，再用**与该私钥配对、且来源可信**的公钥验签——这才是
+「备份真能救场」的可证伪判据。
+
+> ⚠️ **验签公钥要取「与受测私钥配对」的那把，别默认读当前 `tauri.conf.json`**：正常轮换后配
+> 置里是新公钥、与受测私钥一致，可以；但**桥接期**配置里已是**新公钥**，而要验证的是**旧私钥**，
+> 必须从**旧来源**取旧公钥（旧桥接 tag 的 `git show v<旧tag>:src-tauri/tauri.conf.json`，或旧
+> `.pub` 备份），否则旧私钥签名必然验不过。公私钥是否配对，以这把可信公钥为准。
+
+> ⚠️ **主私钥和备份私钥都要练**：`verify-signing-key-backup` 报 `private-mismatch` 也可能意味着
+> **主私钥本体损坏**。只拿备份签一次，证明不了主私钥还能签。下面对 `~/.tauri/dsh-desktop.key`
+> 本体和独立介质上的备份各签一次、都用同一把可信公钥验，任一失败即视为恢复链不可用。
 
 > ⚠️ **Tauri CLI 的磁盘格式是「外层再包一层 base64」**：`signer generate` 写出的 `.pub`/`.key`
 > 都是 minisign 文档的 base64；`signer sign` 写出的 `.sig` 同样是 minisign 签名的 base64。
@@ -172,29 +182,38 @@
 > 否则 `awk 'NR==2'` 取不到公钥行、`minisign -Vm` 也解析不了 `.sig`。下面用 node 解码，跨平台一致。
 
 ```bash
-# 1) 只读复制一份备份私钥（绝不改动备份本体）。备份 .key 是 base64 包装的 minisign 文档，
-#    `signer sign -f` 会自行解码，可直接使用
-BK=$(ls -t ~/.tauri/backup/dsh-desktop.key.* | grep -v '\.pub$' | head -1)
-TMP=$(mktemp -d)
-echo "restore-drill $(date -u +%FT%TZ)" > "$TMP/fixture.bin"
+# 1) 受测私钥：主私钥本体 + 独立介质上的备份副本（两者都要证明能签）
+PRIMARY=~/.tauri/dsh-desktop.key
+# 备份取「独立介质」上的副本——不要用同一块盘的 ~/.tauri/backup/，整盘丢失时它会一起没
+OFFLINE=<独立介质挂载路径；或先从密码管理器导出到临时目录>
+BK=$(ls -t "$OFFLINE"/dsh-desktop.key.* 2>/dev/null | grep -v '\.pub$' | head -1)
 
-# 2) 用备份私钥签名（无口令密钥；若提示口令直接回车）
-#    产出 $TMP/fixture.bin.sig，其内容为 base64 包装的 minisign 签名
-npm run tauri -- signer sign -f "$BK" "$TMP/fixture.bin"
+# 2) 可信公钥：取与受测私钥配对的那把（正常轮换后=新公钥，即 $PRIMARY.pub；
+#    桥接期验旧私钥时改成旧公钥来源，例如旧 tag 导出的 .pub）
+PUBFILE="$PRIMARY.pub"            # 轮换后（新公钥）；桥接期验旧私钥则改为旧 .pub 来源
+PUBLINE=$(node -e 'const fs=require("fs");const d=Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64").toString("utf8");const l=d.split(/\r?\n/).map(s=>s.trim()).find(s=>s&&!s.startsWith("untrusted comment:")&&!s.startsWith("#"));process.stdout.write(l||"")' "$PUBFILE")
 
-# 3) 验签公钥取自配置（唯一权威），解码一次取出 minisign 公钥材料行
-PUBLINE=$(node -e 'const c=require("./src-tauri/tauri.conf.json");const d=Buffer.from(c.plugins.updater.pubkey,"base64").toString("utf8");const l=d.split(/\r?\n/).map(s=>s.trim()).find(s=>s&&!s.startsWith("untrusted comment:")&&!s.startsWith("#"));process.stdout.write(l||"")')
-
-# 4) .sig 也是 base64 包装：先解码成裸 minisign 签名，再交给 minisign 独立验签
-node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64"))' "$TMP/fixture.bin.sig" "$TMP/fixture.bin.minisig"
-minisign -Vm "$TMP/fixture.bin" -x "$TMP/fixture.bin.minisig" -P "$PUBLINE"
-
-# 5) 清理
+# 3) 对指定私钥签一个一次性文件，再用可信公钥独立验签（.sig 也是 base64 包装，先解码）
+TMP=$(mktemp -d); FAIL=0
+drill() { # $1=私钥路径  $2=标签
+  echo "restore-drill $2 $(date -u +%FT%TZ)" > "$TMP/fixture.$2.bin"
+  npm run tauri -- signer sign -f "$1" "$TMP/fixture.$2.bin"      # 无口令直接回车；有口令输入口令
+  node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],Buffer.from(fs.readFileSync(process.argv[1],"utf8").trim(),"base64"))' "$TMP/fixture.$2.bin.sig" "$TMP/fixture.$2.minisig"
+  if minisign -Vm "$TMP/fixture.$2.bin" -x "$TMP/fixture.$2.minisig" -P "$PUBLINE"; then
+    echo "✅ $2 私钥可签名且能被可信公钥验证"
+  else
+    echo "❌ $2 私钥不可用（损坏/口令错/与公钥不配对）"; FAIL=1
+  fi
+}
+drill "$PRIMARY" primary   # 主私钥本体（private-mismatch 可能只是主私钥损坏，必须单独证明可签）
+drill "$BK"      backup    # 独立介质上的备份
+[ "$FAIL" = 0 ] || exit 1
 rm -rf "$TMP"
 ```
 
-- 验签通过（`Signature and comment signature verified`）⇒ 恢复链可用。
-- 失败 ⇒ **备份不可用**：立刻重新备份并排查。这正是演练要提前暴露的故障。
+- **primary 与 backup 都**验签通过（`Signature and comment signature verified`）⇒ 恢复链可用。
+- 任一失败 ⇒ 对应私钥不可用（主私钥损坏 ⇒ 从独立介质备份恢复；备份损坏 ⇒ 立刻重新备份并排查）。
+  这正是演练要提前暴露的故障。
 - 本机若没有 `minisign`，先安装它；`tauri signer sign` 负责签，`minisign` 负责独立验签，
   两者用的都是 minisign 格式。
 
@@ -202,7 +221,7 @@ rm -rf "$TMP"
 
 ```bash
 node scripts/verify-signing-key-backup.mjs     # 静态一致性：配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub（K3/K5 核对 key id）
-# 然后按 §C 做一次恢复演练（tauri signer sign + minisign 验签），确认备份真能签名
+# 然后按 §C 做一次恢复演练（tauri signer sign + minisign 验签），确认主私钥与备份都能签
 npm run gate -- --tier=release                  # 静态门禁
 ```
 

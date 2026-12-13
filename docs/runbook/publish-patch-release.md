@@ -169,13 +169,17 @@ let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   // 避免「一个平台指新版、另一个仍指旧版」被 s.includes 的一次命中蒙混过关。
   const plats=j.platforms||{}, keys=Object.keys(plats);
   if(keys.length===0){console.error("滚动端点 platforms 为空");process.exit(1)}
+  // 不仅要「列出的平台都对」，还要「必需平台都在」——否则只剩单个平台的清单也会蒙混过关。
+  const REQUIRED=["darwin-aarch64","windows-x86_64","linux-x86_64"];
+  const missing=REQUIRED.filter((k)=>!keys.includes(k));
+  if(missing.length){console.error(`滚动端点缺少必需平台：${missing.join(", ")}（实际：${keys.join(", ")}）`);process.exit(1)}
   const bad=[];
   for(const k of keys){
     const url=(plats[k]&&plats[k].url)||"";
     if(!url.includes("/download/v"+want+"/")) bad.push(`${k} -> ${url||"(无 url)"}`);
   }
   if(bad.length){console.error(`以下平台的 URL 未指向本版本 v${want}：\n${bad.join("\n")}`);process.exit(1)}
-  console.log(`✅ 滚动端点 updater-${process.env.CHANNEL} = ${j.version}，全部 ${keys.length} 个平台 URL 均指向 v${want}`)
+  console.log(`✅ 滚动端点 updater-${process.env.CHANNEL} = ${j.version}，必需平台齐全，全部 ${keys.length} 个平台 URL 均指向 v${want}`)
 })'
 ```
 
