@@ -32,8 +32,9 @@ node scripts/check-patch-applicability.mjs --target="$UPSTREAM_VERSION" --dsh-ta
 > `check-patch-applicability.mjs` **没有** `--pristine` 参数（它自己按 `DSH_REGISTRY`/默认
 > registry 取包）；`--pristine` 只属于 `recount-patches.mjs`，别在这里照抄。
 
-- 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**
-  （functional 层冲突单独汇总），必须逐条读清单。
+- 输出 **clean、无 conflict、无 skip** 才能继续。⚠️ **退出码 0 不等于零冲突**：
+  只有 functional 层冲突会让脚本 `exit 1`；**非 functional 层冲突与 skip 只告警、退出码仍是 0**，
+  必须逐条读清单。
 - 有断裂的 hunk：用
   `node scripts/recount-patches.mjs --dsh-target="$DSH_TARGET" --pristine=<纯净包根>`
   重新生成行号正确的补丁，再复跑 applicability。

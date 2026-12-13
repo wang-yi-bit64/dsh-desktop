@@ -9,7 +9,7 @@
 ```bash
 git checkout main && git pull --ff-only
 git status --porcelain          # 必须为空（干净工作树）
-node scripts/verify-signing-key-backup.mjs   # 必须「配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub」全一致
+node scripts/verify-signing-key-backup.mjs   # 必须「配置公钥 ↔ 主私钥/.pub ↔ 备份私钥/.pub」全一致（静态一致性，不证明可签名；恢复演练见 rotate-signing-key.md §C）
 ```
 
 确认 GitHub secret `TAURI_SIGNING_PRIVATE_KEY` 仍在（仓库 Settings → Secrets）。没有它，
@@ -141,7 +141,7 @@ git push origin "v<版本>"                # tag 必须加引号；tag 推送即
 ```bash
 TAG="v<版本>"
 node scripts/verify-release-assets.mjs --check-release "$TAG"
-# 期望：✅ Release 资产清单完整（13 项 = 9 安装包 + latest.json + 3 便携版）
+# 期望：✅ Release <tag> 的资产清单完整（13 项）；13 = 9 安装包 + latest.json + 3 便携版
 ```
 
 > 不要写成 `npm run gate -- release-assets -- --check-release "$TAG"`：`scripts/gates.mjs`

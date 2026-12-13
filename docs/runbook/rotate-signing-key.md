@@ -88,6 +88,7 @@
    ```bash
    node scripts/verify-signing-key-backup.mjs
    # 切到新密钥后必须重新变绿：配置公钥 ↔ 新主私钥/.pub ↔ 新备份私钥/.pub 全一致
+   # （静态一致性，不证明可签名；恢复演练见 §C）
    ```
 
 

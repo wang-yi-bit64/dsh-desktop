@@ -248,7 +248,7 @@
 **落地情况（2026-12-12）**
 - M1：新增 `scripts/verify-signing-key-backup.mjs` —— 配置公钥（base64 解码）↔ 主
   `~/.tauri/dsh-desktop.key.pub` ↔ `backup/*.pub` 三方逐字节比对，带 `--key-dir` 与
-  11 项自检；登记为 `signing-key-backup` 门禁（真检查手动、self-test 进 fast/ci/release）。
+  21 项自检；登记为 `signing-key-backup` 门禁（真检查手动、self-test 进 fast/ci/release）。
   密钥丢失/轮换预案写入 `docs/runbook/rotate-signing-key.md`。
 - M2：`update_failure.rs` 增加两条演练判据测试——`latest.json` 缺失/404/非法 → `E1003`
   （绝不冒充「无更新」）；端点不可达 → `E1005`；配 `docs/runbook/update-source-failure-drill.md`。

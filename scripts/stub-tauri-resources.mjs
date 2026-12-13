@@ -23,6 +23,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const buildDir = join(root, 'build')
 const resources = join(root, 'src-tauri', 'resources')
 
+// `--force` 才允许丢弃非纯桩的已有树（真实 Harness 运行时/载荷）。必须显式解析，
+// 否则 protectedTree 分支里的 `!force` 会抛 ReferenceError，且文档宣传的逃逸口永远失效。
+const force = process.argv.slice(2).includes('--force')
+
 // Git-tracked static assets (see git ls-files build/). prepare:harness copies
 // exactly these from build/ into resources/ for bundling; the stub mirrors them.
 const STUB_ASSETS = [
