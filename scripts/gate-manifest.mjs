@@ -93,7 +93,7 @@ export const GATES = [
     name: 'claims',
     script: 'scripts/verify-claims.mjs',
     title: '宣称纪律（README ↔ AGENTS §7）',
-    why: '禁止表述不得出现在 README；五种状态词表三处一致；§7.2 表里每个「未接线/未实现」行都必须登记销账。2026-09-12 评估抓到 README 一处「插件无法拖垮 Harness」的过度宣称——这类漂移编译器看不见、跨语言 grep 也不全。',
+    why: '禁止表述不得出现在 README；五种状态词表三处一致；§7.2 表里每个「未接线/未实现」行都必须登记销账；C5 再核对跟踪能力在 README 双语与 §7.2 的状态词一致。2026-09-12 评估抓到 README 一处「插件无法拖垮 Harness」的过度宣称，2026-12-30 又抓到 Safe Mode 横幅已接线但 README 仍写「计划中」——这类漂移编译器看不见、跨语言 grep 也不全。',
     real: { tiers: ['fast', 'ci', 'release'], args: [] },
     selfTest: { tiers: ['fast', 'ci', 'release'], args: ['--self-test'] }
   },
