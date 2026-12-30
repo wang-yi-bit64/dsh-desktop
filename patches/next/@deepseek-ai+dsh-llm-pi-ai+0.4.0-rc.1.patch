@@ -1,7 +1,7 @@
 diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
-@@ -1554,8 +1554,9 @@ function transportCode(message) {
+@@ -1485,8 +1485,9 @@ function transportCode(message) {
  */
  function classifyPiAiError(message, status, rawStopReason) {
  	const statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);

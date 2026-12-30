@@ -109,17 +109,17 @@ export const DSH_TARGETS = {
     upstreamDistTag: 'next',
     publishChannel: 'rc',
     status: 'active',
-    dshVersion: '0.2.2-rc.5',
+    dshVersion: '0.4.0-rc.1',
     summary:
-      '上游 rc 线（当前 0.2.2-rc.5，2026-12-06 从 0.2.2-rc.3 推进；rc.4 修模型异常响应处理与桌面端 LiveShare 创建，rc.5 让 DeepSeek 模型使用服务端搜索。12 个补丁中 10 个三路合并自动干净，2 处人工裁定——dsh 主包取上游依赖串并保留 3 条桌面包插入、ui-sidebar 的 data-dsh-sidebar-* 锚点在 minified 新产物上按唯一锚点重建。本轮 0 退役。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 rc 线（当前 0.4.0-rc.1，2026-12-28 从 0.2.2-rc.5 跨两个 minor 推进；上游 0.3.x 与 0.4.0-rc.1 合并了多轮重构，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   },
   alpha: {
     upstreamDistTag: 'alpha',
     publishChannel: 'alpha',
     status: 'active',
-    dshVersion: '0.2.3-alpha.4',
+    dshVersion: '0.4.0-alpha.3',
     summary:
-      '上游 alpha 线（当前 0.2.3-alpha.4，2026-12-06 从 0.2.2-alpha.3 跨 minor 推进；alpha.4 新增实验性 Environment（SSH 远端沙箱执行）与会话续跑插件，工作区支持归档全部会话，并大幅改善启动/会话加载/页面交互速度。上游 alpha.4 的 client-ui-* 与 typert-registry 浏览器产物已改为 minified（与 rc 线 rc.2 同形）：5 个宿主文件按唯一锚点重建，llm-deepseek 的 providerError 随上游搬移后在新位置重放、llm-pi-ai 采 statusSource 形态并按终版顺序保留 403→FORBIDDEN，dsh 主包取上游依赖串并保留 3 条桌面包插入。本轮 0 退役。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 alpha 线（当前 0.4.0-alpha.3，2026-12-28 从 0.2.3-alpha.4 跨两个 minor 推进；上游 0.3.x 与 0.4.0-alpha.3 合并了多轮重构，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   }
 }
 
