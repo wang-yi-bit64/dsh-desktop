@@ -1,8 +1,8 @@
 diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 --- a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 +++ b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
-@@ -586,6 +586,34 @@ var EntryTree = class EntryTree {
- 		let unresolved;
+@@ -339,6 +339,34 @@ var EntryTree = class EntryTree {
+ 		if (name.startsWith("cordis:")) return this.ctx.loader.builtins[name.slice(7)];
  		return composeError(async (info) => {
  			info.offset += 3;
 +			// A resolver upstream of the loader may hand over an absolute entry URL
@@ -33,12 +33,12 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +					}
 +				}
 +			}
- 			if (this.ctx.loader.internal) {
- 				parent = this.ctx.baseUrl;
- 				return await this.ctx.loader.internal.import(name, parent, {});
-@@ -597,10 +625,58 @@ var EntryTree = class EntryTree {
- 				));
- 			} else {
+ 			if (this.ctx.loader.internal) return await this.ctx.loader.internal.import(name, this.ctx.baseUrl, {});
+ 			else if (name.startsWith(".")) return await import(__rewriteRelativeImportExtension(
+ 				/* @vite-ignore */
+@@ -346,9 +374,75 @@ var EntryTree = class EntryTree {
+ 			));
+ 			else {
  				const resolve = await createResolve(this.ctx.baseUrl);
 +				if (!resolve) {
 +					// `createResolve` returns undefined when no `package.json` scope is
@@ -56,7 +56,10 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +					} catch {
 +						bare = false;
 +					}
-+					if (bare) return await import(name);
++					if (bare) return await import(__rewriteRelativeImportExtension(
++						/* @vite-ignore */
++						name
++					));
 +					let rescued;
 +					try {
 +						const { createRequire } = await import("node:module");
@@ -65,17 +68,22 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +					} catch {}
 +					if (rescued !== undefined) {
 +						const { pathToFileURL } = await import("node:url");
-+						return await import(pathToFileURL(rescued).href);
++						return await import(__rewriteRelativeImportExtension(
++							/* @vite-ignore */
++							pathToFileURL(rescued).href
++						));
 +					}
 +					// No require entry either: re-attempt the bare import so the caller
 +					// sees the original resolution error, not a synthetic one.
-+					return await import(name);
++					return await import(__rewriteRelativeImportExtension(
++						/* @vite-ignore */
++						name
++					));
 +				}
- 				let url = name;
--				if (resolve) try {
++				let url;
 +				try {
- 					url = resolve(name);
- 				} catch (error) {
++					url = resolve(name);
++				} catch (error) {
 +					// `resolve` is built on `import.meta.resolve`, which honours the
 +					// `import` condition only; a package that declares just a `require`
 +					// entry throws here before any code runs. Rescue that shape — and
@@ -90,9 +98,18 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +						} catch {}
 +						if (rescued !== undefined) {
 +							const { pathToFileURL } = await import("node:url");
-+							return await import(pathToFileURL(rescued).href);
++							return await import(__rewriteRelativeImportExtension(
++								/* @vite-ignore */
++								pathToFileURL(rescued).href
++							));
 +						}
 +					}
- 					unresolved = error;
- 					throw error;
- 				}
++					throw error;
++				}
+ 				return await import(__rewriteRelativeImportExtension(
+ 					/* @vite-ignore */
+-					resolve ? resolve(name) : name
++					url
+ 				));
+ 			}
+ 		}, getOuterStack);

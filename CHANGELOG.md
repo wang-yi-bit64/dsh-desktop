@@ -7,55 +7,6 @@
 
 <!-- changelog-entries -->
 
-## [0.4.0-rc.1.1] - 2026-12-28
-
-### ✨ 新功能
-
-- **shell**: B3-1 安全模式横幅 + B3-2 托盘出口 + B2 开机自启动；文档落差清账 ([3bd7d1a](https://github.com/wang-yi-bit64/dsh-desktop/commit/3bd7d1a8faa7f6a57208bd1ef859c1076d1d91b2))
-- **i18n**: 壳层菜单中英双语 + 安全模式落地实证评估 + 长期规划 v2 (#37) ([8deb37c](https://github.com/wang-yi-bit64/dsh-desktop/commit/8deb37cb90cad3b81f71542f41c5462594f39b8d))
-
-### 🐛 修复
-
-- **review**: 处置 CodeRabbit 第 7 轮（备份演练用独立介质/可信旧公钥、加密私钥分类、滚动清单必需平台） ([847b2bd](https://github.com/wang-yi-bit64/dsh-desktop/commit/847b2bd9cc7912a7558d9c9a1ef71042eb4e7f16))
-- **review**: 处置第 6 轮 CodeRabbit 评审（临时目录误判/加密 keynum/备份枚举/runbook） ([073ae11](https://github.com/wang-yi-bit64/dsh-desktop/commit/073ae116e63fce6448adaf09c827cdeec80288e1))
-- **review**: 本地评审剩余 important 处置（下载环境错误 + 密钥 key-id 缺失） ([cde95cc](https://github.com/wang-yi-bit64/dsh-desktop/commit/cde95cc1ddbf621c6244f45be5c992632ed823db))
-- **review**: 本地多代理评审处置（stub --force 崩溃 + runbook 归因/措辞） ([7ba3e7b](https://github.com/wang-yi-bit64/dsh-desktop/commit/7ba3e7b32197ff2642d492d0b8974679a3152966))
-- **review**: 处置 PR #41 五轮评审（恢复演练解码与迁移措辞） ([649a0b0](https://github.com/wang-yi-bit64/dsh-desktop/commit/649a0b0fe84e7d5ee7fac52968862480b4e68fed))
-- **review**: 处置 PR #41 四轮评审（bootstrap --force 与 --plan 缺键说明） ([322508a](https://github.com/wang-yi-bit64/dsh-desktop/commit/322508a44f3ae3e40ae32286b21db1f5fa58aa5d))
-- **review**: 处置 PR #41 第三轮（qodo 12 条）并加固密钥/stub/发布流程 ([a7db760](https://github.com/wang-yi-bit64/dsh-desktop/commit/a7db76062bc536c2e34278d83103e43559707c27))
-- **review**: 补处置 PR #41 二轮跟进（演练/恢复/分支保护） ([8b4ec24](https://github.com/wang-yi-bit64/dsh-desktop/commit/8b4ec24c613b883401141f9a73673e8b71843c15))
-- **review**: 补处置 PR #41 余下可执行项（changelog/smoke/边界/--force） ([f7881b8](https://github.com/wang-yi-bit64/dsh-desktop/commit/f7881b8e407301c46a30e9f4bd507e2ca402ac52))
-- **review**: 处置 PR #41 首轮 20 条评审（runbook 与守卫加固） ([2566ca0](https://github.com/wang-yi-bit64/dsh-desktop/commit/2566ca0f8666aa5411bc45256b92f855170b0d7d))
-- **review**: CodeRabbit 7 条处置（4 修 1 已修 2 补警示） ([c23777a](https://github.com/wang-yi-bit64/dsh-desktop/commit/c23777a076e4b8a289233692bbe5d85c873edf5c))
-- **review**: qodo 二轮两条 + 解掉 CI 的 yanked serde ([a4fd4d4](https://github.com/wang-yi-bit64/dsh-desktop/commit/a4fd4d40cf335e086b8d929194d6e4ef182deaf7))
-- **review**: 评审修复——菜单双派发、自启动文案死锁、横幅遮挡与对比度 ([fc25a0a](https://github.com/wang-yi-bit64/dsh-desktop/commit/fc25a0a50a73ebdf5648ef33f5a04dcb0dad32ef))
-
-### ♻️ 重构
-
-- **review**: 收尾本地评审低风险建议（E9 守卫/密钥读取/重试单源） ([0babe3e](https://github.com/wang-yi-bit64/dsh-desktop/commit/0babe3ef3d49b9d75e5efaea69d67839ed5ce0a7))
-
-### 📝 文档
-
-- **review**: §C 明确旧公钥取自轮换前仍含旧公钥的 tag，桥接 tag 已含新公钥 ([a7590c2](https://github.com/wang-yi-bit64/dsh-desktop/commit/a7590c22d3bc347a26dba40d2e0ce6228361578d))
-- **runbook**: 对齐更新故障演练的页面文案原文 ([ea51dce](https://github.com/wang-yi-bit64/dsh-desktop/commit/ea51dce508542aff4ba9eb3d419cee1e053ed147))
-
-### ✅ 测试
-
-- **review**: 加密私钥自检夹具改用 Tauri CLI 真实生成的一次性密钥 ([6c2d208](https://github.com/wang-yi-bit64/dsh-desktop/commit/6c2d208c1d6dca685b76c38cab93444e0357cc2e))
-
-### 📦 构建与打包
-
-- advance DSH anchors to 0.4.0-rc.1 / 0.4.0-alpha.3 ([8c84a6e](https://github.com/wang-yi-bit64/dsh-desktop/commit/8c84a6e02d46790fae8eaae9d5e2b040b3ac1a88))
-
-### 🧹 其他
-
-- Merge pull request #41 from wang-yi-bit64/chore/h0-tail-and-h0g ([17ae936](https://github.com/wang-yi-bit64/dsh-desktop/commit/17ae936c107683772644d48721b5cdb48c2a4a68))
-- **rust**: cargo fmt 修正 update_failure 新测试的换行 ([ca9b7bb](https://github.com/wang-yi-bit64/dsh-desktop/commit/ca9b7bb055ea70e53e6bc56fe14c4d8155571705))
-- **h0**: 收 H0 尾巴（L/M/H0-f）并对账 H0-g4/g5、加固 g3 flaky ([6fd1d25](https://github.com/wang-yi-bit64/dsh-desktop/commit/6fd1d2578ee260f0364a07a85947becec271b27f))
-- Merge pull request #39 from wang-yi-bit64/feat/menu-zh-cn ([99f784d](https://github.com/wang-yi-bit64/dsh-desktop/commit/99f784d901e0b0eaef6e36c4f07fda40927be9d6))
-- **shell**: 壳层 6 个本地页统一视觉系统——共享 token、浅/深双色 ([56b9de0](https://github.com/wang-yi-bit64/dsh-desktop/commit/56b9de0854e70da1aa1443e984a3f7f32a5c5b1b))
-- **release**: 0.2.3-alpha.4.1 ([7fc00e7](https://github.com/wang-yi-bit64/dsh-desktop/commit/7fc00e78741ff1c712609b7b452c51e49b3560ea))
-
 ## [0.2.3-alpha.4.1] - 2026-12-06
 
 ### ✨ 新功能

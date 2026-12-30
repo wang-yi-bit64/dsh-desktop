@@ -1,7 +1,7 @@
 diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 --- a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 +++ b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
-@@ -586,6 +586,34 @@ var EntryTree = class EntryTree {
+@@ -568,6 +568,34 @@ var EntryTree = class EntryTree {
  		let unresolved;
  		return composeError(async (info) => {
  			info.offset += 3;
@@ -36,7 +36,7 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
  			if (this.ctx.loader.internal) {
  				parent = this.ctx.baseUrl;
  				return await this.ctx.loader.internal.import(name, parent, {});
-@@ -597,10 +625,58 @@ var EntryTree = class EntryTree {
+@@ -579,8 +607,56 @@ var EntryTree = class EntryTree {
  				));
  			} else {
  				const resolve = await createResolve(this.ctx.baseUrl);
@@ -94,5 +94,3 @@ diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_
 +						}
 +					}
  					unresolved = error;
- 					throw error;
- 				}
