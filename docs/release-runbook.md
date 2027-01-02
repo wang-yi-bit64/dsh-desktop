@@ -383,8 +383,15 @@ git fetch --prune --prune-tags   # 让本地跟随远端清掉
 
 | 目标 | 上游线（`upstreamDistTag`） | 固定的 DSH | 补丁 / vendored | 桌面后缀（`publishChannel`） | 对应的桌面版本形态 |
 |------|--------|-----------|----------------|------------------|------------------|
-| `next`（默认） | npm `next` dist-tag | `0.4.0-rc.1`（2026-12-28 推进） | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
-| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](../docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.4.0-alpha.3`（2026-12-28 推进） | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+| `next`（默认） | npm `next` dist-tag | `0.4.0-rc.2`（2027-01-02 推进） | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
+| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](../docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.4.1-alpha.2`（2027-01-02 推进） | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+
+> 〔2027-01-02〕双线同批推进：`next` 自 `0.4.0-rc.1` 推进到 **`0.4.0-rc.2`**，
+> `alpha` 自 `0.4.0-alpha.3` 同 minor patch 位推进到 **`0.4.1-alpha.2`**。12 个补丁在两条线各自按语义重建
+> （0 退役）；`cordis-plugin-loader` 补丁文件名随上游范围前进到 alpha `1.3.1-alpha.3`
+> （next 保持 `1.3.0`）；`vendor/*` 的 `dsh-*` peer 区间改锚 `>=0.4.0-rc.2 <0.5.0-0 || >=0.4.1-alpha.2 <0.5.0-0`；
+> 两线 lockfile 重生成；`Cargo.lock` 升 zbus 5.19.3 清 RUSTSEC-2026-0752。逐条裁定见
+> [`patches/LAYERS.md`](../patches/LAYERS.md) 的 2027-01-02 记录。
 
 > 〔2026-12-28〕双线同批推进：`next` 自 `0.2.2-rc.5` 跨两个 minor 推进到 **`0.4.0-rc.1`**，
 > `alpha` 自 `0.2.3-alpha.4` 推进到 **`0.4.0-alpha.3`**。12 个补丁在两条线各自按语义重建

@@ -95,9 +95,9 @@ const vendorDir = join(projectRoot, 'vendor')
 // ---------------------------------------------------------------------------
 // 构建目标：决定内置哪个上游 DSH 版本、用哪一套补丁与 vendored 覆盖包。
 // 双通道（next / alpha）并存，见 [`dsh-targets.mjs`](./dsh-targets.mjs)。
-//   next  → DSH 0.4.0-rc.1    （默认；桌面后缀 rc。2026-12-28 从 0.2.2-rc.5 跨两个 minor 推进，
+//   next  → DSH 0.4.0-rc.2    （默认；桌面后缀 rc。2027-01-02 从 0.4.0-rc.1 推进，
 //                               与上游 `next` dist-tag 实测一致）
-//   alpha → DSH 0.4.0-alpha.3 （桌面后缀 alpha；2026-12-28 从 0.2.3-alpha.4 跨两个 minor 推进，
+//   alpha → DSH 0.4.1-alpha.2 （桌面后缀 alpha；2027-01-02 从 0.4.0-alpha.3 推进，
 //                               与上游 `alpha` dist-tag 实测一致）
 // ⚠️ 上面两行的版本号是**现状声明**，由 `verify:plan-facts` 的 C1 直接比对
 //    `dsh-targets.mjs`（2026-10-08 起纳入；此前靠人工同步，已漂移过一次）。
@@ -858,6 +858,24 @@ function currentResourcesTarget() {
   }
 }
 
+/**
+ * `resources/harness` 里**实际安装**的 `@deepseek-ai/dsh` 版本（读不到时为 `null`）。
+ *
+ * 快速路径只信 MANIFEST 的 `target` 与 staging 输入时，会在「staging 已按新锚点
+ * 更新、但 resources/ 仍是旧版本树」的窗口里把旧树复用并重写 MANIFEST，导致清单
+ * 声明新版本而运行时仍是旧版本。复用前必须核对树上真实安装的版本。
+ */
+function resourcesInstalledDshVersion() {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(resources, 'harness', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')
+    )
+    return typeof manifest.version === 'string' ? manifest.version : null
+  } catch {
+    return null
+  }
+}
+
 if (checkOnly) {
   // `--check`：只断言「resources/ 就是本次目标的当前产物」，**绝不组装**。
   //
@@ -872,14 +890,19 @@ if (checkOnly) {
   if (resourcesComplete()) {
     try {
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      if (manifest.fingerprint === fingerprint && manifest.target === dshTarget) {
+      if (
+        manifest.fingerprint === fingerprint &&
+        manifest.target === dshTarget &&
+        resourcesInstalledDshVersion() === DSH_VERSION
+      ) {
         log(`resources/ 已就绪且与目标 ${dshTarget} 一致（fingerprint ${fingerprint.slice(0, 12)}…）`)
         process.exit(0)
       }
       const held = manifest.target ?? '(未知)'
+      const installed = resourcesInstalledDshVersion() ?? '(未知)'
       console.error(
         `[prepare-harness] resources/ 与本次目标不一致：\n` +
-          `  实际装载：${held}\n` +
+          `  实际装载：${held}（DSH ${installed}）\n` +
           `  本次目标：${dshTarget}（DSH ${DSH_VERSION}）\n` +
           `  resources/ 是两条通道共用的，继续打包会产出「版本号与运行时不同线」的安装包。\n` +
           `  先按目标组装：npm run prepare:harness -- --dsh-target=${dshTarget} --force`
@@ -926,7 +949,10 @@ if (!forceRebuild && !updateLockfile) {
     stagingInputsMatch() &&
     // resources/ 是全目标共用的：切到另一条通道时必须重新组装，否则会把上一条
     // 线的树当成「本次的产物」交给打包（版本号说 alpha、运行时却是 next）。
-    currentResourcesTarget() === dshTarget
+    currentResourcesTarget() === dshTarget &&
+    // 同一目标下锚点前进时，staging 可能已更新而 resources/ 仍是旧版本树；
+    // 必须核对树上实际安装的 DSH 版本，否则会复用旧树并重写新 MANIFEST。
+    resourcesInstalledDshVersion() === DSH_VERSION
   ) {
     copyBuildFiles()
     // node_modules 是上次完整组装时打过补丁的，本路径不重新打补丁，

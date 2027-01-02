@@ -109,17 +109,17 @@ export const DSH_TARGETS = {
     upstreamDistTag: 'next',
     publishChannel: 'rc',
     status: 'active',
-    dshVersion: '0.4.0-rc.1',
+    dshVersion: '0.4.0-rc.2',
     summary:
-      '上游 rc 线（当前 0.4.0-rc.1，2026-12-28 从 0.2.2-rc.5 跨两个 minor 推进；上游 0.3.x 与 0.4.0-rc.1 合并了多轮重构，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 rc 线（当前 0.4.0-rc.2，2027-01-02 从 0.4.0-rc.1 推进；sidebar 的 windowsTitlebar 类名改写与 version 串更新，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   },
   alpha: {
     upstreamDistTag: 'alpha',
     publishChannel: 'alpha',
     status: 'active',
-    dshVersion: '0.4.0-alpha.3',
+    dshVersion: '0.4.1-alpha.2',
     summary:
-      '上游 alpha 线（当前 0.4.0-alpha.3，2026-12-28 从 0.2.3-alpha.4 跨两个 minor 推进；上游 0.3.x 与 0.4.0-alpha.3 合并了多轮重构，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
+      '上游 alpha 线（当前 0.4.1-alpha.2，2027-01-02 从 0.4.0-alpha.3 推进；上游重构了 ui-chat 失败文案规则与多个 CSS/字典项，补丁按语义在新产物上重建。当前条数不在此写死——以 node scripts/patch-layers.mjs --list 为准。见 patches/LAYERS.md）'
   }
 }
 
