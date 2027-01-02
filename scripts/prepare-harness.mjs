@@ -858,6 +858,24 @@ function currentResourcesTarget() {
   }
 }
 
+/**
+ * `resources/harness` 里**实际安装**的 `@deepseek-ai/dsh` 版本（读不到时为 `null`）。
+ *
+ * 快速路径只信 MANIFEST 的 `target` 与 staging 输入时，会在「staging 已按新锚点
+ * 更新、但 resources/ 仍是旧版本树」的窗口里把旧树复用并重写 MANIFEST，导致清单
+ * 声明新版本而运行时仍是旧版本。复用前必须核对树上真实安装的版本。
+ */
+function resourcesInstalledDshVersion() {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(resources, 'harness', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')
+    )
+    return typeof manifest.version === 'string' ? manifest.version : null
+  } catch {
+    return null
+  }
+}
+
 if (checkOnly) {
   // `--check`：只断言「resources/ 就是本次目标的当前产物」，**绝不组装**。
   //
@@ -872,14 +890,19 @@ if (checkOnly) {
   if (resourcesComplete()) {
     try {
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      if (manifest.fingerprint === fingerprint && manifest.target === dshTarget) {
+      if (
+        manifest.fingerprint === fingerprint &&
+        manifest.target === dshTarget &&
+        resourcesInstalledDshVersion() === DSH_VERSION
+      ) {
         log(`resources/ 已就绪且与目标 ${dshTarget} 一致（fingerprint ${fingerprint.slice(0, 12)}…）`)
         process.exit(0)
       }
       const held = manifest.target ?? '(未知)'
+      const installed = resourcesInstalledDshVersion() ?? '(未知)'
       console.error(
         `[prepare-harness] resources/ 与本次目标不一致：\n` +
-          `  实际装载：${held}\n` +
+          `  实际装载：${held}（DSH ${installed}）\n` +
           `  本次目标：${dshTarget}（DSH ${DSH_VERSION}）\n` +
           `  resources/ 是两条通道共用的，继续打包会产出「版本号与运行时不同线」的安装包。\n` +
           `  先按目标组装：npm run prepare:harness -- --dsh-target=${dshTarget} --force`
@@ -926,7 +949,10 @@ if (!forceRebuild && !updateLockfile) {
     stagingInputsMatch() &&
     // resources/ 是全目标共用的：切到另一条通道时必须重新组装，否则会把上一条
     // 线的树当成「本次的产物」交给打包（版本号说 alpha、运行时却是 next）。
-    currentResourcesTarget() === dshTarget
+    currentResourcesTarget() === dshTarget &&
+    // 同一目标下锚点前进时，staging 可能已更新而 resources/ 仍是旧版本树；
+    // 必须核对树上实际安装的 DSH 版本，否则会复用旧树并重写新 MANIFEST。
+    resourcesInstalledDshVersion() === DSH_VERSION
   ) {
     copyBuildFiles()
     // node_modules 是上次完整组装时打过补丁的，本路径不重新打补丁，
