@@ -296,7 +296,17 @@
       "patchTarget": "alpha",
       "upstreamDistTag": "alpha",
       "status": "active",
-      "builds": []
+      "builds": [
+        {
+          "channel": "alpha",
+          "n": 1,
+          "desktopVersion": "0.4.1-alpha.2.1",
+          "tag": "v0.4.1-alpha.2.1",
+          "date": "2027-01-02",
+          "upstreamTag": "dsh-v0.4.1-alpha.2",
+          "upstreamCommit": "361c7c02f1cdfd9afb63042cbbdf7f909d127754"
+        }
+      ]
     }
   },
   "bridges": [

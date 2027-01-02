@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-contracts"
-version = "0.4.0-rc.2.1"
+version = "0.4.1-alpha.2.1"
 dependencies = [
  "regex",
  "serde",
@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-desktop"
-version = "0.4.0-rc.2.1"
+version = "0.4.1-alpha.2.1"
 dependencies = [
  "axum",
  "dsh-contracts",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-host"
-version = "0.4.0-rc.2.1"
+version = "0.4.1-alpha.2.1"
 dependencies = [
  "dsh-contracts",
  "libc",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-host-cli"
-version = "0.4.0-rc.2.1"
+version = "0.4.1-alpha.2.1"
 dependencies = [
  "clap",
  "dsh-host",
