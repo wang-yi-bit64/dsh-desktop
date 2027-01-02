@@ -7,6 +7,30 @@
 
 <!-- changelog-entries -->
 
+## [0.4.1-alpha.2.1] - 2027-01-02
+
+### 🐛 修复
+
+- **deps**: bump zbus to 5.19.3 for RUSTSEC-2026-0752 ([c4ab8b0](https://github.com/wang-yi-bit64/dsh-desktop/commit/c4ab8b026a148cf50425154610f5543d387f6e00))
+- **release**: read upstream provenance from matching build and exclude current from baseline ([941d937](https://github.com/wang-yi-bit64/dsh-desktop/commit/941d937d200a66eebd7993125aa590dfb14e9a92))
+- **review**: keep sidebar ref, widen vendor peer range, guard fast path ([6b2e23c](https://github.com/wang-yi-bit64/dsh-desktop/commit/6b2e23c101969dde2a8cc1ab970ddf8ac19cef95))
+
+### 📝 文档
+
+- **claims**: align status docs and add C5 parity gate ([6a97109](https://github.com/wang-yi-bit64/dsh-desktop/commit/6a97109fe6684d3d0603adbf304761d45d2f865f))
+
+### 📦 构建与打包
+
+- advance DSH anchors to 0.4.0-rc.2 / 0.4.1-alpha.2 ([cd8a752](https://github.com/wang-yi-bit64/dsh-desktop/commit/cd8a7525987d3ca4a0deb62f297ea8de9cadd784))
+
+### 🧹 其他
+
+- Merge pull request #50 from wang-yi-bit64/release/0.4.0-rc.2.1 ([ba04c18](https://github.com/wang-yi-bit64/dsh-desktop/commit/ba04c1886fafcdcc5fcf178ec571dc621a324908))
+- **release**: refresh 0.4.0-rc.2.1 changelog ([9e3b2bf](https://github.com/wang-yi-bit64/dsh-desktop/commit/9e3b2bf447e4e18d8ea8f59cc76fe21af5a4c576))
+- Merge pull request #48 from wang-yi-bit64/docs/status-parity-gate ([f5c64d4](https://github.com/wang-yi-bit64/dsh-desktop/commit/f5c64d4fbf2f650567f775657fed4cb906f7e8ad))
+- **release**: 0.4.0-rc.2.1 ([7a3883b](https://github.com/wang-yi-bit64/dsh-desktop/commit/7a3883b6eb64a6ef3fcfaddcfe82e5972edf6e1b))
+- Merge pull request #49 from wang-yi-bit64/build/dsh-0.4.0-rc.2-alpha-2-upgrade ([d79c002](https://github.com/wang-yi-bit64/dsh-desktop/commit/d79c00201fd269309ed69a3eb2980ac5401a5d9b))
+
 ## [0.4.0-rc.2.1] - 2027-01-02
 
 ### 🐛 修复
