@@ -52,28 +52,26 @@
 
 ## 进度快照
 
-> 最后更新：2026-12-07（B3 实证重立项、B4 核验完成；其余行沿用 2026-09-18 快照）· 状态词表见 `AGENTS.md` §7.3
+> 最后更新：2026-12-30（B2/B3 完成状态与 A3 证据对账；其余行沿用 2026-12-07 / 2026-09-18 快照）· 状态词表见 `AGENTS.md` §7.3
 
 | 批次 | 项 | 状态 | 落地证据 |
 |------|----|------|----------------------|
 | 0.2-A | A1 macOS 代码签名 + 公证 | 🗄️ **已关闭——不实现、不接线**（ADR-046） | **不是「未开工」**：零预算重裁判为**能力边界**。`release.yml` / `tauri.conf.json` 保持 grep `APPLE\|signingIdentity\|codesign` **零命中，即正确状态**——出现命中反而是违规接线 |
 | 0.2-A | A2 Windows 代码签名 | 🗄️ **已关闭——不实现、不接线**（ADR-046） | 同上（零命中 `certificateThumbprint` / `WINDOWS_CERTIFICATE` / Azure Trusted Signing，即正确状态） |
-| 0.2-A | A3 发布通道约定（stable / preview） | ❌ 未开工 | 更新端点仅 `releases/latest/download/latest.json` 单条；§8.2 已有 prerelease 约定但未与更新链路打通。**注**：双上游通道（§8.6）已先一步落地，「通道」一词现在有两个含义（上游运行时线 vs 用户可见发布通道），A3 指的是后者 |
+| 0.2-A | A3 发布通道约定（stable / preview） | ❌ 未开工（需重新裁决） | 更新端点已按**运行时通道**通道化（[ADR-053](adr/053-channelized-updater-manifest.md)，`releases/download/updater-<channel>/latest.json`）；A3 指的是**用户可见的 stable / preview 通道**。当前合成号模型下没有 stable 通道，原方案需按 [`docs/version-policy.md`](version-policy.md) 重新裁决后再施工 |
 | 0.2-A | A4 更新私钥运维演练 | ✅ **已完成（2026-12-12）** | 并入 H0-M1：`scripts/verify-signing-key-backup.mjs`（配置公钥 ↔ 主 .pub ↔ `backup/*.pub` 三方比对 + `signing-key-backup` 门禁）与 `docs/runbook/rotate-signing-key.md`（恢复 / 桥接轮换 / 私钥丢失三种预案）。⚠️ 持有密钥的发布机上「真跑一次」的演练日期待首次发版补记（本检出机无私钥） |
 | 0.2-B | B1 系统托盘 | ✅ **已完成（2026-09-18）** | `src-tauri/src/tray.rs`（图标 / 菜单 / 事件 / 状态行 + 平台分支）、`window.rs::reveal_main_window`、`on_window_event` 的关窗改隐藏、`lib.rs::shutdown`（退出前优雅停机）、`scripts/generate-tray-icons.mjs` + 两份入库图标资产。**决策点 2 采用 A（关窗=隐藏到托盘）**，见下文 B1 执行记录 |
-| 0.2-B | B2 开机自启动（默认关） | ❌ 未开工 | `src-tauri/Cargo.toml` 无 `tauri-plugin-autostart`。**与 B1 的联动**：托盘已让应用具备常驻形态，自启动现在是「锦上添花」而非前置 |
-| 0.2-B | B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 托盘出口 + 隔离边界登记） | 🕓 计划中（**2026-12-07 实证重立项**：核心链路已落地，余 B3-0 冷启动缺陷 / B3-1 横幅 / B3-2 托盘出口 / B3-3 边界登记） | 实测证据与逐项判据见下文 B3 节（真派生子进程 + 组合树对照 + 活进程 environ/argv）；对应 `AGENTS.md` §7.2「计划中」行 |
+| 0.2-B | B2 开机自启动（默认关） | ✅ **已完成（2026-12-10）** | `src-tauri/src/autostart.rs` + `tauri-plugin-autostart` + `MENU_ID_APP_AUTOSTART`（应用子菜单，文案按状态双语渲染）；Rust 直调，不开放插件 JS 命令；默认关，失败只落日志。见下方 B2 执行记录 |
+| 0.2-B | B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 托盘出口 + 隔离边界登记） | ✅ **已完成（2026-12-10）** | B3-0 `lib.rs::cold_start_profile` 冷启动补建 profile；B3-1 `harness-ui-inject.js` 只读横幅 + `harness_ui.rs` 推送；B3-2 `tray.rs` 普通模式出口；B3-3 由 [ADR-066](adr/066-safe-mode-plugin-isolation-correction.md) 更正并登记 home 级 patch 残余缺口。见下方 B3 执行记录 |
 | 0.2-B | B4 插件禁用语义**重新核验** | ✅ **核验已完成（2026-12-07）**，开发与否待裁决 | 上游已有 `disableGeneration`（可逆到下次冷启动，sweep 真删）；核验记录见下文 B4 节。批次 C 原记录在 `dev-plan-disconnected-points.md` §3/§4 决策点 4 |
-| 0.2-C | C1 补丁面审计（上游化候选标记） | ❌ 未开工 | `patches/` 现存 13 个（alpha 线；next 线 14 个），无上游化标记 |
+| 0.2-C | C1 补丁面审计（上游化候选标记） | ❌ 未开工 | 两线补丁各 12 个（以 `node scripts/patch-layers.mjs --list --dsh-target=<t>` 为准），尚无上游化候选标记 |
 | 0.2-C | C2 首个上游 PR | ❌ 未开工 | 无。**注**：alpha.2 升级时上游反向采纳了本仓的键盘导航修复（见 §8.6），属事实上的上游化，但未走 PR 流程 |
 | 0.2-C | C3 上游升级演练（实测适配成本） | ❌ 未开工 | `dsh-upgrade-checklist.md` 无演练记录节（与 H0 批次 I2「实跑升级清单」是同一件事，**并入时合并、勿重复立项**） |
 | 0.2-D | D1 Discussions + Issue 模板 | ✅ **已完成（2026-09-12）** | Discussions 已开启（GraphQL `hasDiscussionsEnabled: true`，六个默认分类）；`.github/ISSUE_TEMPLATE/` 下 `bug_report.yml`（内嵌脱敏诊断包两步指引）、`feature_request.yml`、`config.yml`（关闭空白 issue + Discussions 联系入口） |
 | 0.2-D | D2 应用内反馈入口 | ✅ **已完成（2026-09-18）** | `src-tauri/src/feedback.rs` + `frontend/feedback.html` + 3 条命令（`feedback_context` / `feedback_open` / `feedback_channel_open`）+ CX-13 四个渠道常量 + `crates/dsh-host/src/runtime_manifest.rs`；入口在「DSH Desktop」菜单、托盘菜单与错误页三处。**比原计划（纯 `open_url` 链接）多做了一步**，理由见 D2 执行记录 |
 | 0.2-D | D3 README 社区入口 | ❌ 未开工 | 无 |
 
-> **〔2026-10-03 证据更正〕**：上表「最后更新 2026-09-18」；两处**证据句**已被后续工作证伪，状态判定不变——
-> ① A3 的「更新端点仅 `releases/latest/download/latest.json` 单条」：端点已于 2026-09-30 按**运行时通道**通道化（[ADR-053](adr/053-channelized-updater-manifest.md)，`releases/download/updater-<channel>/latest.json`）；A3 仍未开工指的是「用户可见的 stable / preview 通道」，与端点数量无关；
-> ② C1 的「`patches/` 现存 13 个（alpha 线；next 线 14 个）」：2026-09-30 双线推进后为 **next 10 / alpha 11**（见 `patches/LAYERS.md`）。
+> **〔2026-10-03 证据更正；2026-12-30 已并入上表〕**：两处**证据句**曾被后续工作证伪——① A3 的「更新端点仅 `releases/latest/download/latest.json` 单条」：端点已于 2026-09-30 按**运行时通道**通道化（[ADR-053](adr/053-channelized-updater-manifest.md)，`releases/download/updater-<channel>/latest.json`）；A3 仍未开工指的是「用户可见的 stable / preview 通道」，与端点数量无关；② C1 的「`patches/` 现存 13 个（alpha 线；next 线 14 个）」：2026-09-30 双线推进后为 **next 10 / alpha 11**，2026-12-30 现状为两线各 12（以 `patch-layers.mjs --list` 为准）。上表已按现状改写，本条保留为决策沿革。
 
 ---
 
@@ -235,7 +233,7 @@
 
 ### B2 开机自启动（默认关）
 
-- **现状**：无 `tauri-plugin-autostart`。
+- **立项时现状**：无 `tauri-plugin-autostart`。
 - **做法**：
   1. 引入 `tauri-plugin-autostart`（默认**关闭**，永不默认开启）；
   2. 「DSH Desktop」子菜单加 CheckMenuItem「Launch at Login」，切换经
@@ -245,8 +243,11 @@
 - **验收**：三平台手工验证开/关后系统启动项（注册表 Run 键 / LaunchAgents / XDG
   autostart）真实写入与移除；应用重启后菜单勾选态与系统状态一致。
 - **宣称登记**：同 B1。
+- **执行记录（2026-12-10）**：`src-tauri/src/autostart.rs` 落地 `toggle` / `is_enabled` / `toggle_label`；`lib.rs` 注册 `tauri-plugin-autostart`；应用菜单加入 `MENU_ID_APP_AUTOSTART`，文案按开/关状态双语渲染。默认关；Rust 直调插件管理器，未在 capability 放行 `autostart:default`。失败只记日志。对应 `AGENTS.md` §7.2「开机自启动」行。
 
-### B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 出口对齐）· 🕓 计划中（2026-12-07 实证重立项）
+### B3 Safe Mode 落地补全（横幅 + 冷启动自愈 + 出口对齐）· ✅ 已完成（2026-12-10）
+
+> **执行记录（2026-12-10）**：B3-0 `lib.rs::cold_start_profile` 冷启动先补建安全 profile，失败回落普通启动并保留标记；B3-1 `harness-ui-inject.js` + `harness_ui.rs` 只读横幅（无按钮，`verify:harness-inject` 5 条断言）；B3-2 `tray.rs` 补「以普通模式重启」出口；B3-3 由 [ADR-066](adr/066-safe-mode-plugin-isolation-correction.md) 更正 ADR-051 后果句，并登记 home 级 patch 残余缺口。README / README.zh-CN 已把横幅从 Planned 移入 Wired。
 
 > **v2 改写依据（2026-12-07，全部为当日实测，非文档推断）**：对安全模式做了一次
 > 「落地情况」实证评估——真派生 Harness 子进程（alpha 线组装产物）、对照 dump 组合树、
@@ -279,7 +280,7 @@
 
 **B3-0（真实缺陷，最高优先）— 冷启动带标记但 profile 目录缺失时，安全模式启动失败**
 
-- **实测复现**：`<dsh_home>/.safe-mode` 存在、`profiles/desktop-safe-mode/` 不存在
+- **实测复现（修复前）**：`<dsh_home>/.safe-mode` 存在、`profiles/desktop-safe-mode/` 不存在
   （例如用户手动清了 profiles、或 profile 落盘曾失败但标记已写）时，`lib.rs` 冷启动分支
   只调 `start_in_safe_mode()`，**不先 `ensure_safe_mode_profile`** ⇒ Harness 报
   `profile "desktop-safe-mode" does not exist` 退出码 8（无头 CLI 等价路径实测复现）。
@@ -293,7 +294,7 @@
 
 **B3-1（可见性）— 安全模式激活时界面零指示**（原 B3 横幅项，判据不变）
 
-- **实测**：`harness-ui-inject.js` 零 safe 相关代码；`HarnessSnapshot` 无 safe 字段；
+- **实测（修复前）**：`harness-ui-inject.js` 零 safe 相关代码；`HarnessSnapshot` 无 safe 字段；
   splash/error/updates/logs/feedback 各页零 safe 指示。用户进了安全模式**看不出来**。
 - **做法**：`INJECT_SCRIPT` 扩展——事实来源用**壳层已知状态**（`start_with_profile` 的
   profile 参数 / 冷启动标记），经 `push_*` 同款 `webview.eval` 单向下发（INV-2），
@@ -303,7 +304,7 @@
 
 **B3-2（一致性）— 托盘缺「以普通模式重启」出口**
 
-- **实测**：`MENU_ID_HARNESS_NORMAL_MODE` 只在应用菜单（`menu.rs`），托盘菜单
+- **实测（修复前）**：`MENU_ID_HARNESS_NORMAL_MODE` 只在应用菜单（`menu.rs`），托盘菜单
   （`tray.rs`）**没有**该项。关窗驻留后用户只能从托盘操作，却找不到退出安全模式的出口。
 - **做法**：托盘菜单补 `harness-normal-mode` 项（复用同一 id 与 `handle_menu_event`，
   E7 自动覆盖）；文案走 `i18n::item_label`（已含该项双语）。
@@ -317,8 +318,8 @@
   修的缺陷**。在 SECURITY.md / ADR-051 修订中如实写明「安全模式隔离市场插件与 web profile
   依赖，但**不隔离 home 级用户 patch**」；不宣称「完全隔离一切第三方代码」。
 
-- **宣称登记（整批完成后）**：`AGENTS.md` §7.2 横幅行 🕓 → ✅；README / README.zh-CN
-  "Planned" 节移除横幅项移入 Features；ADR-051 状态修订 ADR 落地后同步 §7.2 已知缺口行。
+- **宣称登记（已完成）**：`AGENTS.md` §7.2 横幅行已改 ✅；README / README.zh-CN
+  "Planned" 节已移除横幅项并移入 Features；ADR-051 状态修订由 ADR-066 落地并同步 §7.2 已知缺口行。
 
 ### B4 插件禁用语义重新核验 · ✅ 核验已完成（2026-12-07），结论：上游已提供可逆 disable，待裁决是否开发
 

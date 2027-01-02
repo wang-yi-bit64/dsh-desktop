@@ -206,7 +206,7 @@ npm run gate -- release-assets --self-test
 npm run gate -- profile-names
 npm run gate -- profile-names --self-test
 
-# 19. 宣称纪律守卫（README ↔ AGENTS：禁止表述 / 状态词表 / §7.2 欠债登记）；含自测
+# 19. 宣称纪律守卫（README ↔ AGENTS：禁止表述 / 状态词表 / §7.2 欠债登记 / C5 状态一致性）；含自测
 npm run gate -- claims
 npm run gate -- claims --self-test
 

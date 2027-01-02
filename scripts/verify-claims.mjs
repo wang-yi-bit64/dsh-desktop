@@ -19,6 +19,7 @@
  * | C2 | 五种状态词必须在 AGENTS §7.3 与两份 README 的图例中**同时**出现（词表不允许单边漂移） | 错误 |
  * | C3 | AGENTS §7.2 对照表里每个 ⚠️ 未接线 / ❌ 未实现 行都必须登记（销账批次 / 缺口说明） | 错误 |
  * | C4 | 两份 README 不得出现「未接线」状态的宣称行（README 是面向用户的，不该陈列欠债） | 错误 |
+ * | C5 | 跟踪能力在 README 双语与 AGENTS §7.2 中的状态词必须一致（含「已接线 / 计划中」） | 错误 |
  *
  * C3 是 K3 的落地：`AGENTS.md` §7.3 要求「`grep -rn "⚠️ 未接线\|未实现"` 应只命中确实
  * 未接线/未实现的条目」。纯 grep 分不清「规则文本引用词」与「真的有一条欠债」，本脚本
@@ -39,7 +40,7 @@
  *
  * 退出码：`0` 通过 · `1` 有禁止表述 / 词表漂移 / 自检失败。
  *
- * ⚠️ 本脚本只覆盖**可文本判定**的两类。§7.3 的 `grep` 自查（未接线/未实现命中）
+ * ⚠️ 本脚本只覆盖**可文本判定**的宣称。§7.3 的 `grep` 自查（未接线/未实现命中）
  * 是另一件事，见 `verify:claims` 之外的 CI 步骤与 `AGENTS.md` §7.3。
  */
 
@@ -120,6 +121,54 @@ export const STATUS_MARKERS = [
   { emoji: '❌', key: 'not-implemented' },
   { emoji: '🕓', key: 'planned' },
   { emoji: '🗄️', key: 'archived' }
+]
+
+/**
+ * C5 跟踪的能力清单。
+ *
+ * 为什么要显式列出而不是自动匹配所有行：README 的标题与 AGENTS §7.2 的宣称名
+ * 不是同一套文本（英文 / 中文 / 缩写都不同），自动模糊匹配会把不相干的行配在一起。
+ * 这份表把「同一能力的三个声明点」钉住：AGENTS 的宣称名、英文 README 行、中文 README 行。
+ *
+ * 每项要求：
+ *   · AGENTS §7.2 恰好命中 1 行；
+ *   · 两份 README 各至少命中 1 行（同一能力在 README 出现多次时，每一处状态都必须一致）；
+ *   · 提取出的状态词必须等于 AGENTS 行的状态词；
+ *   · 主流程核对数必须 > 0（扫出数为 0 不得冒充通过）。
+ */
+export const STATUS_PARITY = [
+  {
+    id: 'safe-mode-banner',
+    agentsClaim: /Safe Mode 的界面反馈/,
+    readme: {
+      'README.md': /^- \*\*Safe Mode In-App Banner\*\*/,
+      'README.zh-CN.md': /^- \*\*安全模式界面横幅\*\*/
+    }
+  },
+  {
+    id: 'autostart',
+    agentsClaim: /^开机自启动$/,
+    readme: {
+      'README.md': /^- \*\*Launch at Login \(Autostart\)\*\*/,
+      'README.zh-CN.md': /^- \*\*开机自启动\*\*/
+    }
+  },
+  {
+    id: 'plugin-disable',
+    agentsClaim: /^插件卸载 \/ 禁用$/,
+    readme: {
+      'README.md': /^- \*\*Plugin uninstall \/ disable\*\*/,
+      'README.zh-CN.md': /^- \*\*插件卸载 \/ 禁用\*\*/
+    }
+  },
+  {
+    id: 'runtime-bundle-phase2',
+    agentsClaim: /^runtime bundle 独立发布（Phase 2）$/,
+    readme: {
+      'README.md': /^- \*\*Stand-alone runtime bundle \(Phase 2\)\*\*/,
+      'README.zh-CN.md': /^- \*\*runtime bundle 独立发布（Phase 2）\*\*/
+    }
+  }
 ]
 
 /** 归一化文本：统一换行、折叠空白，便于跨 CRLF / 中英一致匹配。 */
@@ -248,6 +297,93 @@ export function findUnregisteredDebt(rows) {
   return { unwired, unimplemented }
 }
 
+/**
+ * 从一行里取状态词。只看破折号之前的声明部分，避免把描述里的 emoji 当成状态。
+ *
+ * @param {string} text
+ * @returns {string|null}
+ */
+export function statusMarkerOf(text) {
+  const prefix = String(text ?? '').split('—')[0]
+  return STATUS_MARKERS.find((marker) => prefix.includes(marker.emoji))?.emoji ?? null
+}
+
+/** 返回文本中匹配指定行模式的所有行（去首尾空白）。 */
+function matchingStatusLines(text, pattern) {
+  return normalize(text)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => pattern.test(line))
+}
+
+/**
+ * C5：README 双语与 AGENTS §7.2 的状态一致性。
+ *
+ * @param {object} input
+ * @param {string} input.agentsText
+ * @param {Record<string, string>} input.readmeTexts
+ * @param {Array<object>} [input.parity]
+ * @returns {{checked:number, errors:string[]}}
+ */
+export function checkStatusParity({ agentsText, readmeTexts, parity = STATUS_PARITY }) {
+  const errors = []
+  let checked = 0
+
+  if (!Array.isArray(parity) || parity.length === 0) {
+    return { checked, errors: ['状态一致性：跟踪清单为空（扫出数为 0，不得冒充通过）'] }
+  }
+
+  const rows = parseClaimTable(agentsText)
+  for (const item of parity) {
+    const candidates = rows.filter((row) => item.agentsClaim.test(claimKey(row.claim)))
+    if (candidates.length !== 1) {
+      errors.push(
+        `[${item.id}] AGENTS §7.2 匹配到 ${candidates.length} 行（要求恰好 1 行，pattern=${item.agentsClaim}）`
+      )
+      continue
+    }
+    const expected = statusMarkerOf(candidates[0].status)
+    if (expected === null) {
+      errors.push(`[${item.id}] AGENTS §7.2 状态格缺少状态词：${candidates[0].status.slice(0, 80)}`)
+      continue
+    }
+
+    for (const [file, pattern] of Object.entries(item.readme)) {
+      const text = readmeTexts?.[file]
+      if (typeof text !== 'string') {
+        errors.push(`[${item.id}] 缺少受检文件 ${file}`)
+        continue
+      }
+      const lines = matchingStatusLines(text, pattern)
+      if (lines.length === 0) {
+        errors.push(
+          `[${item.id}] ${file} 找不到对应状态行（pattern=${pattern}）——` +
+            `README 必须像 AGENTS §7.2 一样声明该能力`
+        )
+        continue
+      }
+      for (const line of lines) {
+        checked += 1
+        const actual = statusMarkerOf(line)
+        if (actual === null) {
+          errors.push(`[${item.id}] ${file} 状态行缺少状态词：${line.slice(0, 80)}`)
+          continue
+        }
+        if (actual !== expected) {
+          errors.push(
+            `[${item.id}] ${file} 状态为 ${actual}，而 AGENTS §7.2 为 ${expected}：${line.slice(0, 80)}`
+          )
+        }
+      }
+    }
+  }
+
+  if (checked === 0) {
+    errors.push('状态一致性：实际核对 0 处（扫出数为 0，不得冒充通过）')
+  }
+  return { checked, errors }
+}
+
 /** 读取文件（缺失返回空串）。 */
 function readSafe(path) {
   try {
@@ -353,6 +489,71 @@ function selfTest() {
   check('C4 命中英文欠债行', isNotWired('- **X** ⚠️ not wired — no caller'), true)
   check('C4 不误报普通警示', isNotWired('- **注意** ⚠️ 这一条是发布前的硬性要求'), false)
 
+  // C5：状态一致性——同一能力在 README 双语与 AGENTS §7.2 的状态必须一致。
+  const parityAgents = [
+    '### 7.2 宣称能力 ↔ 代码证据对照表',
+    '',
+    '| 对外宣称 | 状态 | 代码证据（唯一产地） | 运行时调用方 |',
+    '|---------|------|-------------------|------------|',
+    '| ↳ Safe Mode 的界面反馈（横幅） | ✅ 已接线 | `a` | `b` |',
+    '| 开机自启动 | ✅ 已接线 | `a` | `b` |',
+    '| ↳ 插件卸载 / 禁用 | 🕓 计划中 | 无 | 无 |',
+    '| ↳ runtime bundle 独立发布（Phase 2） | 🕓 计划中 | 无 | 无 |',
+    '',
+    '### 7.3 维护方式'
+  ].join('\n')
+  const parityReadmes = {
+    'README.md': [
+      '- **Safe Mode In-App Banner** ✅ — x',
+      '- **Launch at Login (Autostart)** ✅ — x',
+      '- **Plugin uninstall / disable** 🕓 **planned** — x',
+      '- **Stand-alone runtime bundle (Phase 2)** 🕓 — x'
+    ].join('\n'),
+    'README.zh-CN.md': [
+      '- **安全模式界面横幅** ✅ —— x',
+      '- **开机自启动** ✅ —— x',
+      '- **插件卸载 / 禁用** 🕓 **计划中** —— x',
+      '- **runtime bundle 独立发布（Phase 2）** 🕓 —— x'
+    ].join('\n')
+  }
+  const parityOk = checkStatusParity({
+    agentsText: parityAgents,
+    readmeTexts: parityReadmes
+  })
+  check('C5 夹具全绿', parityOk.errors, [])
+  check('C5 核对数 > 0', parityOk.checked > 0, true)
+
+  const driftedReadme = {
+    ...parityReadmes,
+    'README.md': parityReadmes['README.md'].replace(
+      'Safe Mode In-App Banner** ✅',
+      'Safe Mode In-App Banner** 🕓'
+    )
+  }
+  const driftResult = checkStatusParity({ agentsText: parityAgents, readmeTexts: driftedReadme })
+  check(
+    'C5 状态不一致必须报错',
+    driftResult.errors.some((message) => message.includes('状态为 🕓') && message.includes('✅')),
+    true
+  )
+
+  const missingReadme = {
+    ...parityReadmes,
+    'README.md': parityReadmes['README.md'].replace(/- \*\*Launch at Login \(Autostart\)\*\*.*\n?/, '')
+  }
+  check(
+    'C5 README 缺行必须报错',
+    checkStatusParity({ agentsText: parityAgents, readmeTexts: missingReadme }).errors.length > 0,
+    true
+  )
+
+  const emptyParity = checkStatusParity({
+    agentsText: parityAgents,
+    readmeTexts: parityReadmes,
+    parity: []
+  })
+  check('C5 扫出数为 0 必须报错', emptyParity.errors.length > 0, true)
+
   if (failed > 0) {
     console.error(`verify-claims self-test: ${failed} 项失败`)
     exit(1)
@@ -432,12 +633,25 @@ function run() {
     }
   }
 
+  // C5：README 双语与 AGENTS §7.2 的状态一致性。
+  const parity = checkStatusParity({
+    agentsText: legendSources['AGENTS.md'],
+    readmeTexts: {
+      'README.md': legendSources['README.md'],
+      'README.zh-CN.md': legendSources['README.zh-CN.md']
+    }
+  })
+  notes.push(
+    `C5 状态一致性：核对 ${parity.checked} 处（${STATUS_PARITY.length} 个跟踪能力 × 两份 README）`
+  )
+  for (const message of parity.errors) errors.push(`C5  ${message}`)
+
   console.log('[verify-claims] 宣称纪律检查（README ↔ AGENTS）')
   for (const note of notes) console.log(`  · ${note}`)
   console.log('')
   for (const item of errors) console.log(`  ❌ ${item}`)
   if (errors.length === 0) {
-    console.log('  ✅ 无禁止表述，状态词表三处一致')
+    console.log('  ✅ 无禁止表述，状态词表三处一致，C5 状态一致')
     return
   }
   console.log(`\n  ${errors.length} 处问题。`)
