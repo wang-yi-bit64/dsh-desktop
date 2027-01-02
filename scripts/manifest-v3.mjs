@@ -25,7 +25,7 @@
  *
  * | 字段 | 为什么没有产地 |
  * |---|---|
- * | `upstreamDsh.tag` / `upstreamDsh.commit` | 台账条目的 `upstreamTag` / `upstreamCommit` **刻意留空**：只有 `sync-upstream-release.mjs` 核实过「上游 Release 存在」+「npm 精确版本可安装」之后才写 |
+ * | `upstreamDsh.tag` / `upstreamDsh.commit` | 台账 `builds[]` 里与本次合成号匹配的那条记录的 `upstreamTag` / `upstreamCommit`：只有 `sync-upstream-release.mjs` 核实过「上游 Release 存在」+「npm 精确版本可安装」之后才写；没有匹配构建或未核验时为 null |
  * | `desktop.desktopBuild` | 全仓无定义（原提案的 `2026.10.08.1` 形态没有任何产地）。本仓构建标识已由 `desktopVersion.composite` 与 `release.tag` 承担 |
  * | `release.tag` | 只有发布链路知道（`release.yml` 的 preflight 输出）⇒ 组装期由环境变量 {@link RELEASE_TAG_ENV} 传入 |
  * | `changelogPointers.upstream` | 依赖 D7 的「两股同段落」形态（{@link UPSTREAM_SECTION_HEADING}），而 CHANGELOG 尚未改造 |
@@ -242,10 +242,15 @@ export function composeReleaseManifestV3(input = {}) {
             '上游版本必须由台账回答（桌面号与上游号**同构**，反推会得到假值）。',
     )
   } else {
+    const boundBuilds = Array.isArray(boundEntry.builds) ? boundEntry.builds : []
+    const matchingBuild = boundBuilds.find(
+      (build) => build !== null && typeof build === 'object' && nonEmpty(build.desktopVersion) === composite
+    )
+    const provenanceSource = matchingBuild ?? boundEntry
     upstreamDsh = {
       version: boundKey,
-      tag: nonEmpty(boundEntry.upstreamTag),
-      commit: nonEmpty(boundEntry.upstreamCommit),
+      tag: nonEmpty(provenanceSource.upstreamTag),
+      commit: nonEmpty(provenanceSource.upstreamCommit),
     }
     for (const [field, value] of [
       ['upstreamDsh.tag', upstreamDsh.tag],
@@ -254,9 +259,9 @@ export function composeReleaseManifestV3(input = {}) {
       if (value === null) {
         note(
           field,
-          `台账键 ${JSON.stringify(boundKey)} 刻意不存 ${field.slice('upstreamDsh.'.length)}：` +
-            '只有在 sync-upstream-release.mjs 核实「上游 Release 存在」+「npm 精确版本可安装」之后才写' +
-            '（核实之前填猜测值 = 伪造成功）。',
+          `台账键 ${JSON.stringify(boundKey)} 的对应构建（desktopVersion=${JSON.stringify(composite)}）没有已核验的 ` +
+            `${field.slice('upstreamDsh.'.length)}：只有在 sync-upstream-release.mjs 核实「上游 Release 存在」+` +
+            '「npm 精确版本可安装」之后才写（核实之前填猜测值 = 伪造成功）。',
         )
       }
     }
@@ -355,15 +360,30 @@ export function composeReleaseManifestV3(input = {}) {
   if (runtimeLockHash === null) note('runtime.runtimeLockHash', '组装期未算 lockfile 摘要')
 
   // ---- changelogPointers（D7 的机器可读落点，计划 §4.12.4） --------------------
-  const builds = entry?.builds ?? []
-  const previous = builds.length > 0 ? builds[builds.length - 1] : null
+  // 上一版基线 = **同一通道**里排除当前构建后的最近一条构建记录，允许来自上一个上游键。
+  // 不能直接取当前上游键 builds[] 的末条：发布时当前构建已写入台账，末条就是自己，
+  // fromTag 会指向自己而非上一版（qodo 2027-01-02 审查指出）。
+  const currentTag = `v${composite}`
+  let previous = null
+  const releaseEntries = Object.values(releases)
+  for (let i = releaseEntries.length - 1; i >= 0 && previous === null; i -= 1) {
+    const builds = Array.isArray(releaseEntries[i]?.builds) ? releaseEntries[i].builds : []
+    for (let j = builds.length - 1; j >= 0; j -= 1) {
+      const build = builds[j]
+      if (build === null || typeof build !== 'object') continue
+      if (nonEmpty(build.tag) === currentTag || nonEmpty(build.desktopVersion) === composite) continue
+      if (channel === null || nonEmpty(build.channel) !== channel) continue
+      previous = build
+      break
+    }
+  }
   const previousTag = previous === null ? null : nonEmpty(previous.tag)
   let own
   if (previousTag === null) {
     note(
       'changelogPointers.own.fromTag',
-      `台账键 ${JSON.stringify(candidate)} 的 builds[] 为空 ⇒ 没有「上一版」可当基线` +
-        '（builds 为空是真实状态：合成号机制落地后尚未发布过）。',
+      `台账里没有 ${JSON.stringify(channel)} 通道的上一版构建记录（当前 ${currentTag} 不计）⇒ ` +
+        '没有「上一版」可当基线（合成号机制落地后该通道尚未发布过，或台账未登记历史构建）。',
     )
     own = { fromTag: null, toCommit: shellCommit }
   } else {
@@ -683,6 +703,122 @@ export function selfTest() {
     t(eq('changelog：releaseUrl 指向上游 Release', cp.upstream.releaseUrl,
       `https://github.com/${UPSTREAM_REPO}/releases/tag/dsh-v0.2.0-rc.2`))
     t(eq('changelog：无未决的上游指针', fields.unresolvedFields.some((u) => u.field === 'changelogPointers.upstream'), false))
+  }
+
+  // --- 9. 反证：上游股**重新抓取**（正文变了）⇒ digest 必须变 ----------------
+  // --- 8b. 上游溯源来自 builds[] 中与合成号匹配的那条（qodo 2027-01-02） --------
+  {
+    const ledger = {
+      releases: {
+        '0.4.0-rc.2': {
+          patchTarget: 'next',
+          status: 'active',
+          builds: [
+            {
+              channel: 'rc',
+              n: 1,
+              desktopVersion: '0.4.0-rc.2.1',
+              tag: 'v0.4.0-rc.2.1',
+              upstreamTag: 'dsh-v0.4.0-rc.2',
+              upstreamCommit: 'a'.repeat(40)
+            }
+          ]
+        }
+      }
+    }
+    const { fields } = composeReleaseManifestV3({
+      compositeVersion: '0.4.0-rc.2.1',
+      ledger,
+      shellCommit: 'abc1234',
+      releaseTag: 'v0.4.0-rc.2.1'
+    })
+    t(eq('溯源：匹配构建的 upstreamTag', fields.upstreamDsh.tag, 'dsh-v0.4.0-rc.2'))
+    t(eq('溯源：匹配构建的 upstreamCommit', fields.upstreamDsh.commit, 'a'.repeat(40)))
+    t(eq(
+      '溯源：不再把两个上游字段记为未决',
+      fields.unresolvedFields.some((u) => u.field === 'upstreamDsh.tag' || u.field === 'upstreamDsh.commit'),
+      false
+    ))
+    // 反证：没有与本次合成号匹配的构建时不得借用别的构建的溯源。
+    const other = composeReleaseManifestV3({
+      compositeVersion: '0.4.0-rc.2.2',
+      ledger
+    })
+    t(eq('溯源：无匹配构建时 tag 落 null', other.fields.upstreamDsh.tag, null))
+    t(eq('溯源：无匹配构建时 commit 落 null', other.fields.upstreamDsh.commit, null))
+    t(ok(
+      '溯源：无匹配构建时逐条记未决',
+      ['upstreamDsh.tag', 'upstreamDsh.commit'].every((field) =>
+        other.fields.unresolvedFields.some((u) => u.field === field)
+      )
+    ))
+  }
+
+  // --- 8c. 上一版基线：排除当前构建，可跨上一个上游键（qodo 2027-01-02） --------
+  {
+    const ledger = {
+      releases: {
+        '0.4.0-rc.1': {
+          patchTarget: 'next',
+          status: 'dormant',
+          builds: [
+            { channel: 'rc', n: 1, desktopVersion: '0.4.0-rc.1.1', tag: 'v0.4.0-rc.1.1' }
+          ]
+        },
+        '0.4.0-rc.2': {
+          patchTarget: 'next',
+          status: 'active',
+          builds: [
+            { channel: 'rc', n: 1, desktopVersion: '0.4.0-rc.2.1', tag: 'v0.4.0-rc.2.1' }
+          ]
+        }
+      }
+    }
+    const { fields } = composeReleaseManifestV3({
+      compositeVersion: '0.4.0-rc.2.1',
+      ledger,
+      shellCommit: 'abc1234'
+    })
+    t(eq('基线：排除当前构建并跨上游键取上一版', fields.changelogPointers.own.fromTag, 'v0.4.0-rc.1.1'))
+    t(eq(
+      '基线：有上一版时不记未决 fromTag',
+      fields.unresolvedFields.some((u) => u.field === 'changelogPointers.own.fromTag'),
+      false
+    ))
+    // 同一条 builds[] 同时含上一版与当前版时也必须排除当前版。
+    const sameEntry = composeReleaseManifestV3({
+      compositeVersion: '0.4.0-rc.2.2',
+      ledger: {
+        releases: {
+          '0.4.0-rc.2': {
+            patchTarget: 'next',
+            status: 'active',
+            builds: [
+              { channel: 'rc', n: 1, desktopVersion: '0.4.0-rc.2.1', tag: 'v0.4.0-rc.2.1' },
+              { channel: 'rc', n: 2, desktopVersion: '0.4.0-rc.2.2', tag: 'v0.4.0-rc.2.2' }
+            ]
+          }
+        }
+      },
+      shellCommit: 'abc1234'
+    })
+    t(eq('基线：同组内排除当前构建', sameEntry.fields.changelogPointers.own.fromTag, 'v0.4.0-rc.2.1'))
+    // 不同通道不得互相充当基线。
+    const alpha = composeReleaseManifestV3({
+      compositeVersion: '0.4.1-alpha.2.1',
+      ledger: {
+        releases: {
+          '0.4.0-rc.2': {
+            patchTarget: 'next',
+            status: 'active',
+            builds: [{ channel: 'rc', n: 1, desktopVersion: '0.4.0-rc.2.1', tag: 'v0.4.0-rc.2.1' }]
+          },
+          '0.4.1-alpha.2': { patchTarget: 'alpha', status: 'active', builds: [] }
+        }
+      },
+      shellCommit: 'abc1234'
+    })
+    t(eq('基线：跨通道不得借用 rc 的构建', alpha.fields.changelogPointers.own.fromTag, null))
   }
 
   // --- 9. 反证：上游股**重新抓取**（正文变了）⇒ digest 必须变 ----------------
