@@ -227,8 +227,8 @@
 
 | 目标 | 上游线（`upstreamDistTag`） | 固定的 DSH | 补丁 / vendored | 桌面后缀（`publishChannel`） | 对应的桌面版本形态 |
 |------|--------|-----------|----------------|------------------|------------------|
-| `next`（默认） | npm `next` dist-tag | `0.4.0-rc.1` | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
-| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.4.0-alpha.3` | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
+| `next`（默认） | npm `next` dist-tag | `0.4.0-rc.2` | `patches/next/`（条数以 `--list` 为准）、`packages/next/`（已清空） | `rc` | `<x.y.z>-rc.<n>[+<w>]` |
+| `alpha` | npm `alpha` dist-tag（2026-09-30 复役，[ADR-057](docs/adr/057-alpha-channel-restored-and-dual-promotion.md) 修订 ADR-056） | `0.4.1-alpha.2` | `patches/alpha/`（条数以 `--list` 为准）、`packages/alpha/`（已清空） | `alpha` | `<x.y.z>-alpha.<n>[+<w>]` |
 
 > 🔴 **桌面版本号 = 合成号**（[ADR-061](docs/adr/061-synthetic-version-model.md)），**不是上游版本号的副本**：
 > `<上游精确版本>.<n>[+<w>]`——前三段与上游自己那段预发布标识原样照抄，`<n>` 是本仓序号。
@@ -280,6 +280,18 @@
 > 会把 loader 钉回过旧版本）；alpha 上游 engines 要求 `^24.22.3 || >=26.13.1`，
 > 内置 `NODE_VERSION` 由 `24.9.0` 升到 `24.23.0`（next 线 `>=24.9.0` 仍满足）。
 > 逐条裁定见 [`patches/LAYERS.md`](patches/LAYERS.md) 的 2026-12-06 记录。
+
+> ✅ **2027-01-02 双线推进：`next` → `0.4.0-rc.2`、`alpha` → `0.4.1-alpha.2`**（next 为同
+> minor 补丁位推进，alpha 跨 minor；预检 next clean 10 / conflict 2、alpha clean 7 / conflict 5）。
+> 12 个补丁在两条线各自按语义在新产物上重建，**0 退役**：`ui-sidebar` 锚点属性与上游
+> `windowsTitlebar` 类名改写并存；alpha 线 `ui-chat` 失败文案规则重构为 `FAILURE_RULES`
+> （`FORBIDDEN` 规则 + 8 语言字典重放）、`ui-trajectory` 保留 zh/en `QUOTA`/`FORBIDDEN`
+> 字典与 `requestErrorMessage` 分支；`ui-deliverables` 重放 `localPathReference` 与
+> paths-null 兜底并采纳上游 CSS；其余 functional 补丁语义不变。**供应链适配**：alpha 上游
+> 把 `cordis-plugin-loader` 范围推进到 `~1.3.1-alpha.3`，补丁文件名随之前进；`vendor/*` 的
+> `dsh-*` peer 区间改锚 `>=0.4.0-rc.2 <0.5.0-0`；两线 lockfile 重生成；`Cargo.lock` 升
+> zbus 5.19.3 清 RUSTSEC-2026-0752。逐条裁定见 [`patches/LAYERS.md`](patches/LAYERS.md) 的
+> 2027-01-02 记录。
 
 > ✅ **2026-12-28 双线推进：`next` → `0.4.0-rc.1`、`alpha` → `0.4.0-alpha.3`**（两线均自
 > 0.2.x 跨两个 minor 推进；上游 0.3.x 与 0.4.0 的多轮重构使预检分别 clean 4 / conflict 8
